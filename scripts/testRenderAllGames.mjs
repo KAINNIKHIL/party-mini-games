@@ -1,0 +1,178 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import Module from 'node:module';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const root = process.cwd();
+const outDir = path.join(root, '.tmp-render');
+const tscPath = path.join(root, 'node_modules', 'typescript', 'bin', 'tsc');
+
+fs.rmSync(outDir, { recursive: true, force: true });
+
+try {
+  execFileSync(
+    process.execPath,
+    [
+      tscPath,
+      '--module', 'commonjs',
+      '--target', 'ES2020',
+      '--jsx', 'react-jsx',
+      '--moduleResolution', 'node',
+      '--esModuleInterop',
+      '--strict',
+      '--skipLibCheck',
+      '--outDir', outDir,
+      'src/types.ts',
+      'src/theme.ts',
+      'src/games/utils.ts',
+      'src/games/tankBattle.ts',
+      'src/games/sumoPush.ts',
+      'src/games/tronCycles.ts',
+      'src/games/miniRacing.ts',
+      'src/games/reactionTap.ts',
+      'src/games/airHockey.ts',
+      'src/games/classicBoard.ts',
+      'src/games/bombTag.ts',
+      'src/games/fallingFloor.ts',
+      'src/games/sequenceMaster.ts',
+      'src/games/mazeEscape.ts',
+      'src/games/territoryRush.ts',
+      'src/games/tugMasters.ts',
+      'src/games/laserLab.ts',
+      'src/games/invisiblePath.ts',
+      'src/games/registry.ts',
+      'src/components/multitouch.ts',
+      'src/components/controlsLayout.ts',
+      'src/components/SoundFeedback.ts',
+      'src/components/ArcadeButton.tsx',
+      'src/components/CornerControls.tsx',
+      'src/components/FullScreenControlsOverlay.tsx',
+      'src/components/GameArenaSvg.tsx',
+      'src/components/ScorePodium.tsx',
+      'src/net/onlineClient.ts',
+      'src/screens/GameScreen.tsx',
+    ],
+    { stdio: 'inherit' }
+  );
+
+  const React = require('react');
+  const { renderToStaticMarkup } = require('react-dom/server');
+
+  // Lightweight stubs for native modules so we execute the REAL React components & hooks
+  const mkComp = (tag) => {
+    const Comp = React.forwardRef(({ children, ...props }, ref) =>
+      React.createElement(tag, { ...props, ref: undefined }, children)
+    );
+    Comp.displayName = tag;
+    return Comp;
+  };
+  const rnStub = {
+    Platform: { OS: 'web', select: (o) => o.web ?? o.default },
+    StyleSheet: {
+      create: (s) => s,
+      absoluteFill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+      absoluteFillObject: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+    },
+    View: mkComp('div'),
+    Text: mkComp('span'),
+    Pressable: ({ children, style, ...props }) => {
+      const resolved = typeof style === 'function' ? style({ pressed: false }) : style;
+      return React.createElement('button', { ...props, style: resolved }, typeof children === 'function' ? children({ pressed: false }) : children);
+    },
+    ScrollView: mkComp('div'),
+    useWindowDimensions: () => ({ width: 390, height: 780 }),
+  };
+  const svgStub = new Proxy(
+    {},
+    {
+      get: (_t, key) => {
+        if (key === '__esModule') return true;
+        if (key === 'default') return mkComp('svg');
+        return mkComp(String(key).toLowerCase());
+      },
+    }
+  );
+  const hapticsStub = {
+    ImpactFeedbackStyle: { Light: 'light', Medium: 'medium', Heavy: 'heavy' },
+    NotificationFeedbackType: { Success: 'success', Error: 'error' },
+    impactAsync: async () => {},
+    notificationAsync: async () => {},
+  };
+
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'react-native') return rnStub;
+    if (request === 'react-native-svg') return svgStub;
+    if (request === 'expo-haptics') return hapticsStub;
+    return origLoad.call(this, request, parent, isMain);
+  };
+
+  const { GAMES } = require(path.join(outDir, 'games', 'registry.js'));
+  const { EMPTY_INPUT } = require(path.join(outDir, 'types.js'));
+  const { PLAYERS } = require(path.join(outDir, 'theme.js'));
+  const { GameScreen } = require(path.join(outDir, 'screens', 'GameScreen.js'));
+
+  const makePlayers = (count, allHuman) =>
+    [0, 1, 2, 3].map((id) => ({
+      id,
+      active: id < count,
+      isBot: allHuman ? false : id !== 0,
+      name: PLAYERS[id].name,
+      tournamentScore: 0,
+    }));
+
+  const makeRoom = () => ({
+    roomCode: '',
+    selfClientId: '',
+    selfPlayerId: null,
+    isHost: false,
+    connected: false,
+    players: [],
+    selectedGame: null,
+    variant: 'tictactoe',
+    status: 'idle',
+  });
+
+  const remoteInputsRef = {
+    current: { 0: EMPTY_INPUT(), 1: EMPTY_INPUT(), 2: EMPTY_INPUT(), 3: EMPTY_INPUT() },
+  };
+
+  let renders = 0;
+  for (const game of GAMES) {
+    const counts = game.id === 'tug_masters' ? [2, 4] : [2, 3, 4];
+    for (const count of counts) {
+      const variants = game.id === 'classic_board' ? (count === 2 ? ['tictactoe', 'memory'] : ['memory']) : ['tictactoe'];
+      for (const variant of variants) {
+        for (const allHuman of [true, false]) {
+          const activePlayers = Array.from({ length: count }, (_, i) => i);
+          const html = renderToStaticMarkup(
+            React.createElement(GameScreen, {
+              game,
+              variant,
+              players: makePlayers(count, allHuman),
+              activePlayers,
+              seed: 101 + count,
+              onlineRoom: makeRoom(),
+              onlineClient: null,
+              remoteState: null,
+              remoteInputsRef,
+              onRoundComplete: () => {},
+              onPlayAgain: () => {},
+              onExit: () => {},
+            })
+          );
+          assert.ok(html.length > 50, `Expected non-empty render for ${game.id}`);
+          renders++;
+        }
+      }
+    }
+    console.log(`PASS render ${game.id} (all supported player counts & Human/Bot modes)`);
+  }
+
+  console.log(`\nSuccessfully rendered ${renders} GameScreen configurations across all ${GAMES.length} games with ZERO runtime errors!`);
+} finally {
+  fs.rmSync(outDir, { recursive: true, force: true });
+}
