@@ -139,6 +139,7 @@ export interface OnlineRoomPlayer {
   playerId: PlayerId;
   name: string;
   isHost: boolean;
+  connected?: boolean;
 }
 
 export interface OnlineRoomState {
@@ -150,7 +151,13 @@ export interface OnlineRoomState {
   players: OnlineRoomPlayer[];
   selectedGame: GameId | null;
   variant: BoardVariant;
-  status: 'idle' | 'connecting' | 'lobby' | 'playing' | 'error';
+  status: 'idle' | 'connecting' | 'waking' | 'lobby' | 'playing' | 'reconnecting' | 'error';
   error?: string;
+  errorCode?: string;
+  canRetry?: boolean;
   latencyMs?: number;
+  hostDisconnected?: boolean;
+  connectionMessage?: string;
+  retryAttempt?: number;
+  connectElapsedSec?: number;
 }

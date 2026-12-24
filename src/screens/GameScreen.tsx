@@ -118,6 +118,8 @@ export function GameScreen({
   );
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
+  const onlineStatusRef = useRef(onlineRoom.status);
+  onlineStatusRef.current = onlineRoom.status;
   const resultTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showFinalResult = useCallback(
@@ -280,7 +282,13 @@ export function GameScreen({
       const dt = Math.min(0.05, (now - lastTs) / 1000);
       lastTs = now;
 
-      if (pausedRef.current || reportedResultRef.current) return;
+      if (
+        pausedRef.current ||
+        reportedResultRef.current ||
+        (isOnlineHost && onlineStatusRef.current === 'reconnecting')
+      ) {
+        return;
+      }
 
       if (countdownLeft > 0) {
         countdownLeft = Math.max(0, countdownLeft - dt);
@@ -647,6 +655,14 @@ export function GameScreen({
       {hud.bannerText && !result && (
         <View style={styles.bannerPill}>
           <Text style={styles.bannerTxt}>{hud.bannerText}</Text>
+        </View>
+      )}
+
+      {inOnline && (onlineRoom.status === 'reconnecting' || onlineRoom.hostDisconnected) && !result && (
+        <View pointerEvents="none" style={[styles.bannerPill, { backgroundColor: '#FEF3C7', top: 44 }]}>
+          <Text style={styles.bannerTxt}>
+            {onlineRoom.status === 'reconnecting' ? 'Reconnecting...' : 'Host reconnecting...'}
+          </Text>
         </View>
       )}
 

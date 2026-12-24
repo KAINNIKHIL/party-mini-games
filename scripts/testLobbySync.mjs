@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import Module from 'node:module';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
@@ -24,10 +25,22 @@ try {
       '--skipLibCheck',
       '--outDir', outDir,
       'src/types.ts',
+      'src/config/serverConfig.ts',
       'src/net/onlineClient.ts',
     ],
     { stdio: 'inherit' }
   );
+
+  // Stub react-native solely so serverConfig's unused detectDefaultServerUrl import
+  // can load in plain Node.js without hitting Flow syntax in react-native/index.js.
+  // OnlineClient and lobby sync logic remain completely real and unmocked.
+  const origLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'react-native') {
+      return { Platform: { OS: 'web' }, NativeModules: {} };
+    }
+    return origLoad.call(this, request, parent, isMain);
+  };
 
   // Polyfill global WebSocket with ws for testing the real OnlineClient class
   const WebSocket = require(path.join(root, 'server', 'node_modules', 'ws'));
@@ -65,6 +78,7 @@ try {
       remoteState: null,
       remoteCountdown: null,
       countdownCompleted: false,
+      reconnectToken: null,
       room: { status: 'idle', roomCode: '', players: [], selfPlayerId: null, isHost: false },
       gameStartCount: 0,
       events: [],
@@ -75,6 +89,11 @@ try {
         state.events.push(msg);
         switch (msg.type) {
           case 'room_joined':
+            if (msg.reconnectToken) {
+              state.reconnectToken = msg.reconnectToken;
+            }
+            // Mirror App.tsx: immediately acknowledge room creation/join after storing reconnectToken
+            client.acknowledgeRoom(msg.roomCode);
             state.room = {
               roomCode: msg.roomCode,
               selfClientId: msg.clientId,

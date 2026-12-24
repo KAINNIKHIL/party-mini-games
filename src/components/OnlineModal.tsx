@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
-  NativeModules,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { OnlineRoomState } from '../types';
+import { detectDefaultServerUrl, isRemoteSecureUrl } from '../config/serverConfig';
 import { getGameMeta } from '../games/registry';
 import { PLAYERS, THEME } from '../theme';
 import { ArcadeButton } from './ArcadeButton';
@@ -21,27 +21,10 @@ interface Props {
   onClose: () => void;
   onCreateRoom: (serverUrl: string, name: string) => void;
   onJoinRoom: (serverUrl: string, code: string, name: string) => void;
+  onRetry?: (edits: { serverUrl: string; name: string; roomCode: string }) => void;
+  onCancel?: () => void;
   onLeaveRoom: () => void;
   onPickGameFromRoom: () => void;
-}
-
-function detectDefaultServerUrl(): string {
-  try {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const host = window.location.hostname || 'localhost';
-      return `ws://${host}:8787`;
-    }
-    const scriptURL: string | undefined = NativeModules.SourceCode?.scriptURL;
-    if (scriptURL) {
-      const match = scriptURL.match(/^https?:\/\/([^/:]+)/i);
-      if (match && match[1]) {
-        return `ws://${match[1]}:8787`;
-      }
-    }
-  } catch {
-    // ignore fallback
-  }
-  return 'ws://localhost:8787';
 }
 
 const DEFAULT_URL = detectDefaultServerUrl();
@@ -53,6 +36,8 @@ export function OnlineModal({
   onClose,
   onCreateRoom,
   onJoinRoom,
+  onRetry,
+  onCancel,
   onLeaveRoom,
   onPickGameFromRoom,
 }: Props) {
@@ -61,6 +46,8 @@ export function OnlineModal({
   const [roomCodeInput, setRoomCodeInput] = useState('');
 
   const inLobby = room.connected && room.roomCode.length > 0;
+  const isConnecting = room.status === 'connecting' || room.status === 'waking';
+  const isRemote = isRemoteSecureUrl(serverUrl);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -78,10 +65,41 @@ export function OnlineModal({
           </View>
 
           <ScrollView contentContainerStyle={{ gap: 12 }}>
-            {!inLobby ? (
+            {!inLobby && isConnecting ? (
+              <View style={styles.loadingCard}>
+                <ActivityIndicator size="large" color="#2E86FF" />
+                <Text style={styles.loadingTitle}>
+                  {room.status === 'waking' ? 'Waking up server...' : 'Connecting to server...'}
+                </Text>
+                <Text style={styles.loadingSub}>
+                  {room.connectionMessage || 'Please wait a moment.'}
+                </Text>
+                {typeof room.connectElapsedSec === 'number' && room.connectElapsedSec > 0 ? (
+                  <Text style={styles.loadingMeta}>
+                    {room.connectElapsedSec}s elapsed
+                    {room.retryAttempt && room.retryAttempt > 1
+                      ? ` · Attempt ${room.retryAttempt}`
+                      : ''}
+                  </Text>
+                ) : null}
+                {onCancel && (
+                  <ArcadeButton
+                    label="CANCEL"
+                    onPress={onCancel}
+                    color="#FFFFFF"
+                    darkColor="#CBD5E1"
+                    textColor={THEME.inkSoft}
+                    small
+                    style={{ marginTop: 6, minWidth: 120 }}
+                  />
+                )}
+              </View>
+            ) : !inLobby ? (
               <>
                 <Text style={styles.helper}>
-                  Online play needs the room server running on your PC (`npm run server` inside `party-mini-games`). Both phones must be on the same Wi-Fi using your PC&apos;s IP on port 8787.
+                  {isRemote
+                    ? 'Connected over the internet. If the free server was sleeping, the first connection may take 30–50 seconds to wake up.'
+                    : 'Local play: run `npm run server` on your PC and keep both devices on the same Wi-Fi using port 8787.'}
                 </Text>
 
                 <View>
@@ -103,7 +121,7 @@ export function OnlineModal({
                     onChangeText={setServerUrl}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    placeholder="ws://192.168.1.10:8787"
+                    placeholder="wss://your-server.onrender.com"
                     style={styles.input}
                     placeholderTextColor="#94A3B8"
                   />
@@ -112,16 +130,37 @@ export function OnlineModal({
                 {room.error ? (
                   <View style={styles.errorBox}>
                     <Text style={styles.errorTxt}>{room.error}</Text>
+                    {onRetry &&
+                      room.canRetry === true &&
+                      room.errorCode !== 'ROOM_NOT_FOUND' &&
+                      room.errorCode !== 'ROOM_FULL' &&
+                      room.errorCode !== 'RESUME_FAILED' && (
+                        <ArcadeButton
+                          label={room.errorCode === 'RECONNECT_TIMEOUT' ? 'RETRY RESUME' : 'RETRY'}
+                          onPress={() =>
+                            onRetry({
+                              serverUrl: serverUrl.trim(),
+                              name: playerName.trim(),
+                              roomCode: roomCodeInput.trim(),
+                            })
+                          }
+                          color="#FF5A5F"
+                          darkColor="#C9363B"
+                          textColor="#FFFFFF"
+                          small
+                          style={{ marginTop: 8, alignSelf: 'flex-start' }}
+                        />
+                      )}
                   </View>
                 ) : null}
 
                 <ArcadeButton
-                  label={room.status === 'connecting' ? 'CONNECTING...' : 'CREATE NEW ROOM'}
+                  label="CREATE NEW ROOM"
                   onPress={() => onCreateRoom(serverUrl.trim(), playerName.trim() || 'Host')}
                   color="#22C55E"
                   darkColor="#158C41"
                   textColor="#FFFFFF"
-                  disabled={room.status === 'connecting'}
+                  disabled={isConnecting}
                 />
 
                 <View style={styles.dividerRow}>
@@ -151,7 +190,7 @@ export function OnlineModal({
                     color="#2E86FF"
                     darkColor="#195FC2"
                     textColor="#FFFFFF"
-                    disabled={roomCodeInput.trim().length < 4 || room.status === 'connecting'}
+                    disabled={roomCodeInput.trim().length < 4 || isConnecting}
                     style={{ minWidth: 100 }}
                   />
                 </View>
@@ -181,6 +220,7 @@ export function OnlineModal({
                         <Text style={styles.memberName}>
                           {p.name}
                           {p.clientId === room.selfClientId ? ' (You)' : ''}
+                          {p.connected === false ? ' · reconnecting' : ''}
                         </Text>
                         {p.isHost && (
                           <View style={styles.hostPill}>
@@ -409,5 +449,33 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: THEME.inkSoft,
     paddingVertical: 4,
+  },
+  loadingCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 3,
+    borderColor: THEME.border,
+    borderRadius: 18,
+    paddingVertical: 24,
+    paddingHorizontal: 18,
+    alignItems: 'center',
+    gap: 8,
+  },
+  loadingTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: THEME.ink,
+    marginTop: 4,
+  },
+  loadingSub: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: '700',
+    color: THEME.inkSoft,
+    textAlign: 'center',
+  },
+  loadingMeta: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.inkMuted,
   },
 });
