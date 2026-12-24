@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import {
@@ -19,6 +19,7 @@ import { LobbyScreen } from './src/screens/LobbyScreen';
 import { GameScreen } from './src/screens/GameScreen';
 import { OnlineModal } from './src/components/OnlineModal';
 import { OnlineClient, ServerMessage } from './src/net/onlineClient';
+import { initAdMobOnce } from './src/services/adMobInit';
 
 type Route = 'home' | 'lobby' | 'game';
 
@@ -225,6 +226,9 @@ export default function App() {
   }, [handleServerMessage]);
 
   useEffect(() => {
+    if (Platform.OS === 'android') {
+      void initAdMobOnce();
+    }
     return () => {
       onlineClientRef.current?.disconnect();
     };

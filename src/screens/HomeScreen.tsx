@@ -11,6 +11,7 @@ import { GameId, OnlineRoomState, PlayerSlot } from '../types';
 import { PLAYERS, THEME } from '../theme';
 import { GameIconSvg } from '../components/GameIconSvg';
 import { ArcadeButton } from '../components/ArcadeButton';
+import { HomeBannerAd } from '../components/HomeBannerAd';
 import { tapHaptic } from '../components/SoundFeedback';
 
 interface Props {
@@ -40,11 +41,12 @@ export function HomeScreen({
   const inOnlineRoom = onlineRoom.connected && onlineRoom.roomCode.length > 0;
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.screen}>
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
       {/* Hero Banner */}
       <View style={styles.hero}>
         <View style={styles.heroTopRow}>
@@ -244,18 +246,24 @@ export function HomeScreen({
           );
         })}
       </View>
-    </ScrollView>
+      </ScrollView>
+      <HomeBannerAd />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: THEME.bg,
+  },
   root: {
     flex: 1,
     backgroundColor: THEME.bg,
   },
   content: {
     padding: 16,
-    paddingBottom: 34,
+    paddingBottom: 24,
     maxWidth: 680,
     width: '100%',
     alignSelf: 'center',

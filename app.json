@@ -22,7 +22,14 @@
       "bundler": "metro"
     },
     "plugins": [
-      "expo-asset"
-    ]
+      "expo-asset",
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "cdc7ebeb-6305-4aaa-bf65-b348db8763b9"
+      }
+    },
+    "owner": "nikhilkaintura"
   }
 }
