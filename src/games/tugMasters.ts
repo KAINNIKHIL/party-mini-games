@@ -12,6 +12,8 @@ export interface TugPlayer {
   misses: number;
   combo: number;
   cooldown: number;
+  /** True once this player's single allowed tap for the current meter cycle is consumed */
+  hasTappedThisCycle: boolean;
   lastJudge: 'PERFECT!' | 'GOOD' | 'MISS' | null;
   judgeTimer: number;
 }
@@ -25,6 +27,14 @@ export interface TugMastersState {
   /** Oscillating timing bar cursor (0..1) */
   beatPos: number;
   beatDir: 1 | -1;
+  /** Number of completed full meter cycles (0 -> 1 -> 0) */
+  cycleCount: number;
+  /** Current active/rendered center of the PERFECT zone (0..1) */
+  perfectCenter: number;
+  /** Target center the PERFECT zone is smoothly gliding toward (0..1) */
+  perfectTargetCenter: number;
+  /** Incremented once per game step when at least one PERFECT hit moves the zone */
+  perfectMoveCount: number;
   elapsed: number;
   winnerTeam: TugTeam | null;
   invalidPlayerCount: boolean;
@@ -37,9 +47,57 @@ export interface TugMastersState {
 export const TUG_WIN_THRESHOLD = 100;
 export const TUG_PERFECT_MIN = 0.42;
 export const TUG_PERFECT_MAX = 0.58;
+export const TUG_PERFECT_HALF_WIDTH = (TUG_PERFECT_MAX - TUG_PERFECT_MIN) / 2;
 export const TUG_GOOD_MIN = 0.28;
 export const TUG_GOOD_MAX = 0.72;
+/** Keep the entire PERFECT zone inside the GOOD zone and away from extreme meter edges. */
+export const TUG_PERFECT_CENTER_MIN = TUG_GOOD_MIN + TUG_PERFECT_HALF_WIDTH; // 0.36
+export const TUG_PERFECT_CENTER_MAX = TUG_GOOD_MAX - TUG_PERFECT_HALF_WIDTH; // 0.64
+/** Minimum center shift on each PERFECT hit so movement is clearly noticeable. */
+export const TUG_PERFECT_MIN_SHIFT = 0.11;
+const PERFECT_LERP_RATE = 8.5;
+const PERFECT_SNAP_EPSILON = 0.0005;
 const TAP_COOLDOWN = 0.2;
+
+export function getPerfectZoneBounds(center: number): { min: number; max: number } {
+  const safeCenter = clamp(center, TUG_PERFECT_CENTER_MIN, TUG_PERFECT_CENTER_MAX);
+  return {
+    min: safeCenter - TUG_PERFECT_HALF_WIDTH,
+    max: safeCenter + TUG_PERFECT_HALF_WIDTH,
+  };
+}
+
+/**
+ * Picks a new valid PERFECT zone center uniformly from the allowed intervals
+ * that are at least TUG_PERFECT_MIN_SHIFT away from currentCenter.
+ */
+export function pickNextPerfectCenter(currentCenter: number, rng: () => number): number {
+  const leftEnd = Math.min(TUG_PERFECT_CENTER_MAX, currentCenter - TUG_PERFECT_MIN_SHIFT);
+  const rightStart = Math.max(TUG_PERFECT_CENTER_MIN, currentCenter + TUG_PERFECT_MIN_SHIFT);
+
+  const segments: Array<[number, number]> = [];
+  if (leftEnd > TUG_PERFECT_CENTER_MIN) {
+    segments.push([TUG_PERFECT_CENTER_MIN, leftEnd]);
+  }
+  if (rightStart < TUG_PERFECT_CENTER_MAX) {
+    segments.push([rightStart, TUG_PERFECT_CENTER_MAX]);
+  }
+
+  const totalLen = segments.reduce((sum, [a, b]) => sum + (b - a), 0);
+  if (totalLen <= 0) {
+    return currentCenter < 0.5 ? TUG_PERFECT_CENTER_MAX : TUG_PERFECT_CENTER_MIN;
+  }
+
+  let pick = rng() * totalLen;
+  for (const [a, b] of segments) {
+    const len = b - a;
+    if (pick <= len) {
+      return a + pick;
+    }
+    pick -= len;
+  }
+  return segments[segments.length - 1][1];
+}
 
 /**
  * Tug Masters strictly requires equal teams:
@@ -78,6 +136,7 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
       misses: 0,
       combo: 0,
       cooldown: 0,
+      hasTappedThisCycle: false,
       lastJudge: null,
       judgeTimer: 0,
     }));
@@ -89,6 +148,10 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
       ropeVel: 0,
       beatPos: 0.15,
       beatDir: 1,
+      cycleCount: 0,
+      perfectCenter: 0.5,
+      perfectTargetCenter: 0.5,
+      perfectMoveCount: 0,
       elapsed: 0,
       winnerTeam: null,
       invalidPlayerCount: false,
@@ -111,33 +174,56 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
     const beatSpeed = clamp(1.05 + Math.abs(state.ropePos) * 0.005 + elapsed * 0.008, 1.05, 1.85);
     let beatPos = state.beatPos + state.beatDir * beatSpeed * dt;
     let beatDir: 1 | -1 = state.beatDir;
+    // Complete meter cycle boundary: cursor completes 0 -> 1 -> 0 and begins sweeping right again
+    let cycleCount = state.cycleCount;
+    let cycleReset = false;
     if (beatPos >= 1) {
       beatPos = 1 - (beatPos - 1);
       beatDir = -1;
     } else if (beatPos <= 0) {
       beatPos = -beatPos;
       beatDir = 1;
+      cycleCount += 1;
+      cycleReset = true;
     }
 
     let ropeVel = state.ropeVel;
     let lastPullTeam = state.lastPullTeam;
     let lastPullStrength = state.lastPullStrength * Math.pow(0.08, dt);
+    let perfectCenter = state.perfectCenter;
+    let perfectTargetCenter = state.perfectTargetCenter;
+    let perfectMoveCount = state.perfectMoveCount;
+    let rngState = state.rngState;
+
+    // Smoothly glide the visible/active PERFECT zone toward its target position
+    if (Math.abs(perfectTargetCenter - perfectCenter) > PERFECT_SNAP_EPSILON) {
+      const alpha = 1 - Math.exp(-PERFECT_LERP_RATE * dt);
+      perfectCenter += (perfectTargetCenter - perfectCenter) * alpha;
+      if (Math.abs(perfectTargetCenter - perfectCenter) <= PERFECT_SNAP_EPSILON) {
+        perfectCenter = perfectTargetCenter;
+      }
+    }
+
+    const perfectBounds = getPerfectZoneBounds(perfectCenter);
 
     const players = state.players.map((p) => ({
       ...p,
       cooldown: Math.max(0, p.cooldown - dt),
+      hasTappedThisCycle: cycleReset ? false : p.hasTappedThisCycle,
       judgeTimer: Math.max(0, p.judgeTimer - dt),
     }));
 
     const teamScale = state.activePlayers.length === 4 ? 0.65 : 1.0;
+    let anyPerfectThisStep = false;
 
     for (const p of players) {
       if (p.judgeTimer <= 0) p.lastJudge = null;
       const inp = inputs[p.id] ?? EMPTY_INPUT();
-      if (!inp.tap || p.cooldown > 0) continue;
+      if (!inp.tap || p.cooldown > 0 || p.hasTappedThisCycle) continue;
 
       p.cooldown = TAP_COOLDOWN;
-      const inPerfect = beatPos >= TUG_PERFECT_MIN && beatPos <= TUG_PERFECT_MAX;
+      p.hasTappedThisCycle = true;
+      const inPerfect = beatPos >= perfectBounds.min && beatPos <= perfectBounds.max;
       const inGood = beatPos >= TUG_GOOD_MIN && beatPos <= TUG_GOOD_MAX;
 
       let pull = 0;
@@ -149,6 +235,7 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
         p.score += 3 + Math.min(2, p.combo - 1);
         p.lastJudge = 'PERFECT!';
         p.judgeTimer = 0.55;
+        anyPerfectThisStep = true;
       } else if (inGood) {
         p.goods += 1;
         pull = 6.8 * teamScale;
@@ -169,6 +256,14 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
       lastPullStrength = Math.max(lastPullStrength, pull / 16);
     }
 
+    // Relocate the PERFECT zone at most ONCE per step, even on simultaneous PERFECT hits
+    if (anyPerfectThisStep) {
+      rngState = (Math.imul(rngState, 1664525) + 1013904223) >>> 0;
+      const rng = mulberry32(rngState);
+      perfectTargetCenter = pickNextPerfectCenter(perfectCenter, rng);
+      perfectMoveCount += 1;
+    }
+
     // Apply weighted rope physics & damping
     ropeVel *= Math.pow(0.015, dt);
     const ropePos = clamp(state.ropePos + ropeVel * dt, -TUG_WIN_THRESHOLD, TUG_WIN_THRESHOLD);
@@ -184,9 +279,14 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
       ropeVel: winnerTeam ? 0 : ropeVel,
       beatPos,
       beatDir,
+      cycleCount,
+      perfectCenter,
+      perfectTargetCenter,
+      perfectMoveCount,
       elapsed,
       winnerTeam,
       finished: winnerTeam !== null,
+      rngState,
       lastPullTeam,
       lastPullStrength,
     };
@@ -194,13 +294,15 @@ export const tugMastersEngine: GameEngine<TugMastersState> = {
 
   computeBotInput(state: TugMastersState, playerId: PlayerId): GameInput {
     const me = state.players.find((p) => p.id === playerId);
-    if (!me || state.finished || me.cooldown > 0) return EMPTY_INPUT();
+    if (!me || state.finished || me.cooldown > 0 || me.hasTappedThisCycle) return EMPTY_INPUT();
 
     const rng = mulberry32((state.rngState ^ Math.floor(state.elapsed * 1000) ^ (playerId * 97)) >>> 0);
-    const distFromCenter = Math.abs(state.beatPos - 0.5);
+    // Bots must aim at the current visible PERFECT position, never the future target position
+    const distFromPerfect = Math.abs(state.beatPos - state.perfectCenter);
+    const distFromGoodCenter = Math.abs(state.beatPos - (TUG_GOOD_MIN + TUG_GOOD_MAX) * 0.5);
     // Bots tap reliably near the sweet spot with realistic human variance
-    const inSweet = distFromCenter < 0.085 && rng() < 0.24;
-    const inGoodFallback = distFromCenter < 0.16 && rng() < 0.045;
+    const inSweet = distFromPerfect < 0.085 && rng() < 0.24;
+    const inGoodFallback = distFromGoodCenter < 0.16 && rng() < 0.045;
     if (inSweet || inGoodFallback) {
       return {
         ...EMPTY_INPUT(),

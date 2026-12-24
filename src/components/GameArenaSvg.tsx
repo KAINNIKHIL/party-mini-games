@@ -24,9 +24,8 @@ import { TerritoryRushState } from '../games/territoryRush';
 import {
   TUG_GOOD_MAX,
   TUG_GOOD_MIN,
-  TUG_PERFECT_MAX,
-  TUG_PERFECT_MIN,
   TugMastersState,
+  getPerfectZoneBounds,
 } from '../games/tugMasters';
 import { LaserLabState } from '../games/laserLab';
 import { InvisiblePathState, getAdjacentTiles } from '../games/invisiblePath';
@@ -1704,6 +1703,7 @@ function TugMastersView({
   const teamB = state.players.filter((p) => p.team === 'B');
   // Flag slides from 12% to 88% across rope view
   const flagX = 200 + (state.ropePos / 100) * 140;
+  const perfectBounds = getPerfectZoneBounds(state.perfectCenter);
 
   return (
     <View style={[styles.boardOuter, { width: cardW }]}>
@@ -1803,8 +1803,8 @@ function TugMastersView({
             style={[
               styles.tugPerfectZone,
               {
-                left: `${TUG_PERFECT_MIN * 100}%`,
-                width: `${(TUG_PERFECT_MAX - TUG_PERFECT_MIN) * 100}%`,
+                left: `${perfectBounds.min * 100}%`,
+                width: `${(perfectBounds.max - perfectBounds.min) * 100}%`,
               },
             ]}
           />
