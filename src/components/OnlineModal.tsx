@@ -121,7 +121,7 @@ export function OnlineModal({
                     onChangeText={setServerUrl}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    placeholder="wss://your-server.onrender.com"
+                    placeholder="wss://party-mini-games-cixf.onrender.com"
                     style={styles.input}
                     placeholderTextColor="#94A3B8"
                   />

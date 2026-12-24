@@ -82,7 +82,39 @@ try {
     clearDisconnectedRemoteInputs,
   } = require(path.join(outDir, 'net', 'sessionState.js'));
   const { EMPTY_INPUT } = require(path.join(outDir, 'types.js'));
-  const { toHealthUrl } = require(path.join(outDir, 'config', 'serverConfig.js'));
+  const {
+    PRODUCTION_WS_SERVER_URL,
+    detectDefaultServerUrl,
+    detectLocalDevServerUrl,
+    isRemoteSecureUrl,
+    toHealthUrl,
+  } = require(path.join(outDir, 'config', 'serverConfig.js'));
+
+  const origWsEnv = process.env.EXPO_PUBLIC_WS_SERVER_URL;
+  try {
+    assert.equal(PRODUCTION_WS_SERVER_URL, 'wss://party-mini-games-cixf.onrender.com');
+    delete process.env.EXPO_PUBLIC_WS_SERVER_URL;
+    assert.equal(detectDefaultServerUrl(), 'wss://party-mini-games-cixf.onrender.com');
+    process.env.EXPO_PUBLIC_WS_SERVER_URL = '   ';
+    assert.equal(detectDefaultServerUrl(), 'wss://party-mini-games-cixf.onrender.com');
+    process.env.EXPO_PUBLIC_WS_SERVER_URL = 'not-a-valid-url';
+    assert.equal(detectDefaultServerUrl(), 'wss://party-mini-games-cixf.onrender.com');
+    process.env.EXPO_PUBLIC_WS_SERVER_URL = 'https://party-mini-games-cixf.onrender.com';
+    assert.equal(detectDefaultServerUrl(), 'wss://party-mini-games-cixf.onrender.com');
+    process.env.EXPO_PUBLIC_WS_SERVER_URL = 'ws://192.168.1.10:8787';
+    assert.equal(detectDefaultServerUrl(), 'ws://192.168.1.10:8787');
+    assert.equal(isRemoteSecureUrl(PRODUCTION_WS_SERVER_URL), true);
+    assert.equal(isRemoteSecureUrl('ws://192.168.1.10:8787'), false);
+    assert.equal(
+      toHealthUrl(PRODUCTION_WS_SERVER_URL),
+      'https://party-mini-games-cixf.onrender.com/health'
+    );
+    assert.ok(/^ws:\/\/.+:8787$/.test(detectLocalDevServerUrl()));
+    console.log('PASS Server config (Render wss:// default, https:// /health, env guard & local dev preserved)');
+  } finally {
+    if (origWsEnv === undefined) delete process.env.EXPO_PUBLIC_WS_SERVER_URL;
+    else process.env.EXPO_PUBLIC_WS_SERVER_URL = origWsEnv;
+  }
 
   assert.equal(toHealthUrl('wss://partybox.onrender.com'), 'https://partybox.onrender.com/health');
   assert.equal(toHealthUrl('ws://127.0.0.1:8787'), 'http://127.0.0.1:8787/health');
