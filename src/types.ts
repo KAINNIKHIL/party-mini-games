@@ -15,7 +15,17 @@ export type GameId =
   | 'territory_rush'
   | 'tug_masters'
   | 'laser_lab'
-  | 'invisible_path';
+  | 'invisible_path'
+  | 'penalty_panic'
+  | 'mini_football'
+  | 'mini_cricket'
+  | 'bullseye_battle'
+  | 'diamond_heist'
+  | 'cops_vs_robbers'
+  | 'mini_golf'
+  | 'tower_trouble'
+  | 'spin_clash'
+  | 'target_frenzy';
 
 export type BoardVariant = 'tictactoe' | 'memory';
 
@@ -139,6 +149,8 @@ export interface OnlineRoomPlayer {
   playerId: PlayerId;
   name: string;
   isHost: boolean;
+  isBot?: boolean;
+  grandTotal?: number;
   connected?: boolean;
 }
 

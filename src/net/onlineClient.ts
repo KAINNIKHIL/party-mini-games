@@ -638,7 +638,7 @@ export class OnlineClient {
         status: 'waking',
         attempt: attempt + 1,
         elapsedSec: Math.floor(elapsedMs / 1000),
-        message: 'Waking up server... free servers can take 30–50s to start.',
+        message: 'Server can take up to 60 seconds to start.',
       });
 
       const keepGoing = await this.sleep(delay, gen);
@@ -765,8 +765,20 @@ export class OnlineClient {
     this.send({ type: 'room_ack', roomCode });
   }
 
-  joinRoom(roomCode: string, name: string): void {
-    this.send({ type: 'join_room', roomCode: roomCode.trim().toUpperCase(), name });
+  joinRoom(
+    roomCode: string,
+    name: string,
+    previousClientId?: string,
+    previousReconnectToken?: string
+  ): void {
+    this.send({
+      type: 'join_room',
+      roomCode: roomCode.trim().toUpperCase(),
+      name,
+      ...(previousClientId && previousReconnectToken
+        ? { previousClientId, previousReconnectToken }
+        : {}),
+    });
   }
 
   resumeSession(roomCode: string, clientId: string, reconnectToken: string): void {
@@ -780,6 +792,18 @@ export class OnlineClient {
 
   selectGame(gameId: GameId, variant: BoardVariant = 'tictactoe'): void {
     this.send({ type: 'select_game', gameId, variant });
+  }
+
+  addBot(count = 1): void {
+    this.send({ type: 'add_bot', count });
+  }
+
+  removeBot(clientId?: string): void {
+    this.send({ type: 'remove_bot', clientId });
+  }
+
+  reportMatchResult(matchId: string, winnerIds: PlayerId[]): void {
+    this.send({ type: 'match_result', matchId, winnerIds });
   }
 
   startGame(

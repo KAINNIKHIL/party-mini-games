@@ -176,6 +176,52 @@ try {
       assert.equal(after.runners[0].reachedExit, false);
     }
 
+    // First escape awards EXACTLY 1 point & resets round (does NOT end match until 3 points!)
+    {
+      let ms = mazeEscapeEngine.createInitialState({ activePlayers: [0, 1], seed: 42 });
+      ms.runners[0].keysCollected = ms.requiredKeys;
+      ms.runners[0].unlockedExit = true;
+      ms.runners[0].x = ms.exitX;
+      ms.runners[0].y = ms.exitY;
+      ms = mazeEscapeEngine.step(ms, 1 / 60, makeInputs());
+      assert.equal(ms.finished, false, '1st escape must NOT end overall match');
+      assert.equal(ms.runners[0].points, 1, '1st escape must award exactly 1 point');
+      assert.equal(ms.roundWinnerId, 0);
+      assert.ok(ms.roundFreeze > 0);
+      // Duplicate frame during roundFreeze must NOT double-award
+      ms = mazeEscapeEngine.step(ms, 1 / 60, makeInputs());
+      assert.equal(ms.runners[0].points, 1, 'Points must be awarded only once per escape');
+      // Advance past roundFreeze -> fresh round 2 with scores preserved & keys reset
+      for (let i = 0; i < 95; i++) ms = mazeEscapeEngine.step(ms, 1 / 60, makeInputs());
+      assert.equal(ms.roundNumber, 2);
+      assert.equal(ms.runners[0].points, 1);
+      assert.equal(ms.runners[0].keysCollected, 0);
+      assert.equal(ms.runners[0].unlockedExit, false);
+
+      // 2nd escape -> 2 points, still playing
+      ms.runners[0].keysCollected = ms.requiredKeys;
+      ms.runners[0].unlockedExit = true;
+      ms.runners[0].x = ms.exitX;
+      ms.runners[0].y = ms.exitY;
+      ms = mazeEscapeEngine.step(ms, 1 / 60, makeInputs());
+      assert.equal(ms.runners[0].points, 2);
+      assert.equal(ms.finished, false);
+      for (let i = 0; i < 95; i++) ms = mazeEscapeEngine.step(ms, 1 / 60, makeInputs());
+
+      // 3rd escape -> 3 points, match ENDS with P0 winning!
+      ms.runners[0].keysCollected = ms.requiredKeys;
+      ms.runners[0].unlockedExit = true;
+      ms.runners[0].x = ms.exitX;
+      ms.runners[0].y = ms.exitY;
+      ms = mazeEscapeEngine.step(ms, 1 / 60, makeInputs());
+      assert.equal(ms.runners[0].points, 3);
+      assert.equal(ms.finished, true);
+      assert.equal(ms.winnerId, 0);
+      const res3 = mazeEscapeEngine.getResult(ms);
+      assert.deepEqual(res3.winnerIds, [0]);
+      console.log('PASS Maze Escape first-to-3 points (no double award, round reset & final win)');
+    }
+
     // 2P, 3P, 4P BFS pathfinding bots race & finish cleanly
     for (const count of [2, 3, 4]) {
       const ids = Array.from({ length: count }, (_, i) => i);

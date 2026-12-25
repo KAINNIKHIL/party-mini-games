@@ -25,7 +25,10 @@
     },
     "production": {
       "android": {
-        "buildType": "app-bundle"
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_ADS_ENABLED": "false"
       }
     }
   }

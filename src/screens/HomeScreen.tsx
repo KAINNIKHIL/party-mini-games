@@ -7,6 +7,11 @@ import {
   View,
 } from 'react-native';
 import { GAMES } from '../games/registry';
+import {
+  getPlayerCountRequirementLabel,
+  getShortRequirementBadge,
+  isPlayerCountSupported,
+} from '../games/playerRules';
 import { GameId, OnlineRoomState, PlayerSlot } from '../types';
 import { PLAYERS, THEME } from '../theme';
 import { GameIconSvg } from '../components/GameIconSvg';
@@ -24,6 +29,8 @@ interface Props {
   onOpenOnline: () => void;
   onResetScores: () => void;
   onRandomGame: () => void;
+  onAddBot?: (count?: number) => void;
+  onRemoveBot?: (clientId?: string) => void;
 }
 
 export function HomeScreen({
@@ -36,6 +43,8 @@ export function HomeScreen({
   onOpenOnline,
   onResetScores,
   onRandomGame,
+  onAddBot,
+  onRemoveBot,
 }: Props) {
   const hasScores = players.some((p) => p.tournamentScore > 0);
   const inOnlineRoom = onlineRoom.connected && onlineRoom.roomCode.length > 0;
@@ -149,9 +158,57 @@ export function HomeScreen({
           <View style={styles.onlineBanner}>
             <Text style={styles.onlineBannerTxt}>
               {onlineRoom.isHost
-                ? `Hosting Room ${onlineRoom.roomCode} (${onlineRoom.players.length}/4 joined) — Tap a game to play!`
-                : `Joined Room ${onlineRoom.roomCode} — Waiting for host to pick a game`}
+                ? `Hosting Room ${onlineRoom.roomCode} (${onlineRoom.players.length}/4 players)`
+                : `Joined Room ${onlineRoom.roomCode} (${onlineRoom.players.length}/4) — Waiting for host`}
             </Text>
+            <View style={styles.onlineScoreStrip}>
+              {onlineRoom.players.map((p) => {
+                const pal = PLAYERS[p.playerId];
+                return (
+                  <View
+                    key={p.clientId}
+                    style={[styles.onlineScoreChip, { backgroundColor: pal.light, borderColor: pal.main }]}
+                  >
+                    <View style={[styles.slotNum, { backgroundColor: pal.main }]}>
+                      <Text style={[styles.slotNumTxt, { color: pal.text }]}>{pal.short}</Text>
+                    </View>
+                    <Text style={styles.onlineScoreName} numberOfLines={1}>
+                      {p.name}{p.isBot ? ' BOT' : ''}
+                    </Text>
+                    <Text style={styles.slotCup}>★{p.grandTotal ?? 0}</Text>
+                  </View>
+                );
+              })}
+            </View>
+            {onlineRoom.isHost && onlineRoom.status === 'lobby' && (
+              <View style={styles.onlineBotRow}>
+                {[1, 2, 3]
+                  .filter((n) => n <= 4 - onlineRoom.players.length)
+                  .map((n) => (
+                    <Pressable
+                      key={n}
+                      onPress={() => {
+                        tapHaptic('light');
+                        onAddBot?.(n);
+                      }}
+                      style={styles.botActionBtn}
+                    >
+                      <Text style={styles.botActionTxt}>+{n} BOT{n > 1 ? 'S' : ''}</Text>
+                    </Pressable>
+                  ))}
+                {onlineRoom.players.some((p) => p.isBot) && (
+                  <Pressable
+                    onPress={() => {
+                      tapHaptic('light');
+                      onRemoveBot?.();
+                    }}
+                    style={[styles.botActionBtn, { backgroundColor: '#FFE3E4', borderColor: '#DC2626' }]}
+                  >
+                    <Text style={[styles.botActionTxt, { color: '#991B1B' }]}>− BOT</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
           </View>
         )}
 
@@ -186,48 +243,65 @@ export function HomeScreen({
         {GAMES.map((game) => {
           const activeCount = inOnlineRoom ? onlineRoom.players.length : playerCount;
           const tttUnavailable = game.id === 'classic_board' && activeCount > 2;
-          const tugUnavailable = game.id === 'tug_masters' && activeCount === 3;
-          const disabled = (inOnlineRoom && !onlineRoom.isHost) || tugUnavailable;
+          const offlineNoThreePlayer =
+            !inOnlineRoom &&
+            (game.id === 'tug_masters' ||
+              game.id === 'penalty_panic' ||
+              game.id === 'mini_football' ||
+              game.id === 'mini_cricket' ||
+              game.id === 'cops_vs_robbers') &&
+            activeCount === 3;
+          const onlineLocked = inOnlineRoom && !isPlayerCountSupported(game.id, activeCount);
+          const lockedByCount = onlineLocked || offlineNoThreePlayer;
+          const disabled = (inOnlineRoom && !onlineRoom.isHost) || lockedByCount;
+          const lockLabel = onlineLocked
+            ? getPlayerCountRequirementLabel(game.id)
+            : game.id === 'penalty_panic'
+            ? 'Equal striker/keeper turns: 2P or 4P'
+            : 'Needs equal teams: 2P (1v1) or 4P (2v2)';
+          const lockBadge = onlineLocked
+            ? getShortRequirementBadge(game.id)
+            : 'NO 3P · 2P / 4P';
           return (
             <Pressable
               key={game.id}
               disabled={disabled}
               onPress={() => {
-                if (tugUnavailable) return;
+                if (lockedByCount) return;
                 tapHaptic('medium');
                 onSelectGame(game.id);
               }}
               style={({ pressed }) => [
                 styles.gameCard,
                 {
-                  backgroundColor: tugUnavailable ? '#F1F5F9' : game.bgTint,
-                  borderColor: tugUnavailable ? '#94A3B8' : THEME.border,
-                  borderBottomColor: tugUnavailable ? '#94A3B8' : game.darkColor,
+                  backgroundColor: lockedByCount ? '#F1F5F9' : game.bgTint,
+                  borderColor: lockedByCount ? '#94A3B8' : THEME.border,
+                  borderBottomColor: lockedByCount ? '#94A3B8' : game.darkColor,
                   borderBottomWidth: pressed ? 2 : 6,
                   transform: [{ translateY: pressed ? 3 : 0 }],
                   opacity: disabled ? 0.62 : 1,
                 },
               ]}
             >
-              <View style={[styles.iconFrame, { borderColor: tugUnavailable ? '#94A3B8' : game.color }]}>
+              <View style={[styles.iconFrame, { borderColor: lockedByCount ? '#94A3B8' : game.color }]}>
                 <GameIconSvg id={game.id} size={58} />
               </View>
               <Text style={styles.cardTitle} numberOfLines={1}>
                 {game.title}
               </Text>
               <Text style={styles.cardDesc} numberOfLines={2}>
-                {tugUnavailable
-                  ? 'Needs equal teams: 2P (1v1) or 4P (2v2)'
+                {lockedByCount
+                  ? lockLabel
                   : tttUnavailable
                   ? 'Memory Match only · TTT is 2P only'
                   : game.tagline}
               </Text>
-              {tugUnavailable && (
+              {lockedByCount && (
                 <View style={styles.tttDisabledPill}>
-                  <Text style={styles.tttDisabledTxt}>NO 3P · 2P / 4P</Text>
+                  <Text style={styles.tttDisabledTxt}>🔒 {lockBadge}</Text>
                 </View>
               )}
-              {tttUnavailable && (
+              {tttUnavailable && !lockedByCount && (
                 <View style={styles.tttDisabledPill}>
                   <Text style={styles.tttDisabledTxt}>TTT OFF ({activeCount}P)</Text>
                 </View>
@@ -235,11 +309,11 @@ export function HomeScreen({
               <View
                 style={[
                   styles.playTag,
-                  { backgroundColor: tugUnavailable ? '#94A3B8' : game.color },
+                  { backgroundColor: lockedByCount ? '#94A3B8' : game.color },
                 ]}
               >
                 <Text style={styles.playTagTxt}>
-                  {tugUnavailable ? '2P / 4P' : 'PLAY'}
+                  {lockedByCount ? 'LOCKED' : 'PLAY'}
                 </Text>
               </View>
             </Pressable>
@@ -398,12 +472,53 @@ const styles = StyleSheet.create({
     borderColor: '#158C41',
     borderRadius: 16,
     padding: 12,
+    gap: 8,
   },
   onlineBannerTxt: {
     color: '#14532D',
     fontWeight: '900',
     fontSize: 13,
     textAlign: 'center',
+  },
+  onlineScoreStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    justifyContent: 'center',
+  },
+  onlineScoreChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 2,
+    borderRadius: 10,
+    paddingVertical: 4,
+    paddingHorizontal: 7,
+    maxWidth: '48%',
+  },
+  onlineScoreName: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: THEME.ink,
+    flexShrink: 1,
+  },
+  onlineBotRow: {
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'center',
+  },
+  botActionBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: '#158C41',
+    borderRadius: 99,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  botActionTxt: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#158C41',
   },
   quickActions: {
     flexDirection: 'row',

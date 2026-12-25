@@ -27,6 +27,7 @@ import { ArcadeButton } from '../components/ArcadeButton';
 import { errorHaptic, playCueTone, successHaptic, tapHaptic } from '../components/SoundFeedback';
 import { SEQUENCE_PADS } from '../games/sequenceMaster';
 import { sanitizeInvisiblePathForViewer } from '../games/invisiblePath';
+import { sanitizePenaltyPanicForViewer } from '../games/penaltyPanic';
 import { OnlineClient } from '../net/onlineClient';
 
 interface Props {
@@ -44,6 +45,19 @@ interface Props {
   onPlayAgain: () => void;
   onExit: () => void;
 }
+
+const ARENAS_WITH_OWN_HEADER_PILL: ReadonlySet<GameId> = new Set([
+  'classic_board',
+  'sequence_master',
+  'laser_lab',
+  'invisible_path',
+  'penalty_panic',
+  'mini_cricket',
+  'bullseye_battle',
+  'mini_golf',
+  'tower_trouble',
+  'target_frenzy',
+]);
 
 export function GameScreen({
   game,
@@ -127,14 +141,14 @@ export function GameScreen({
       if (reportedResultRef.current) return;
       reportedResultRef.current = true;
       successHaptic();
-      const apply = () => {
-        setResult(res);
-        onRoundComplete(res);
-      };
+      // Report match result immediately so the server updates grand totals BEFORE the podium appears
+      onRoundComplete(res);
       if (delayMs > 0) {
-        resultTimerRef.current = setTimeout(apply, delayMs);
+        resultTimerRef.current = setTimeout(() => {
+          setResult(res);
+        }, delayMs);
       } else {
-        apply();
+        setResult(res);
       }
     },
     [onRoundComplete]
@@ -257,11 +271,22 @@ export function GameScreen({
       if (game.id === 'invisible_path') {
         // Send strictly sanitized per-guest views so private paths & progress NEVER leak
         for (const member of onlineRoomPlayersRef.current) {
-          if (member.clientId === onlineRoom.selfClientId) continue;
+          if (member.isBot || member.clientId === onlineRoom.selfClientId) continue;
           onlineClient.sendPrivateSnapshot(
             member.clientId,
             game.id,
             sanitizeInvisiblePathForViewer(stateRef.current, member.playerId),
+            cdValue
+          );
+        }
+      } else if (game.id === 'penalty_panic') {
+        // Hide the keeper's secret dive zone from the striker until kick resolution
+        for (const member of onlineRoomPlayersRef.current) {
+          if (member.isBot || member.clientId === onlineRoom.selfClientId) continue;
+          onlineClient.sendPrivateSnapshot(
+            member.clientId,
+            game.id,
+            sanitizePenaltyPanicForViewer(stateRef.current, member.playerId),
             cdValue
           );
         }
@@ -326,7 +351,17 @@ export function GameScreen({
 
         for (const id of activePlayersRef.current) {
           const slot = playersRef.current[id];
-          if (isOnlineHost && id !== onlineRoom.selfPlayerId) {
+          const onlineMember = isOnlineHost
+            ? onlineRoomPlayersRef.current.find((m) => m.playerId === id)
+            : undefined;
+          if (isOnlineHost && onlineMember?.isBot) {
+            // Host authoritatively simulates optional online bots using real game AI
+            stepInputs[id] = engine.computeBotInput(
+              stateRef.current,
+              id,
+              elapsedTotal
+            );
+          } else if (isOnlineHost && id !== onlineRoom.selfPlayerId) {
             stepInputs[id] = { ...remoteInputsRef.current[id] };
             // Clear edge-triggered flags
             remoteInputsRef.current[id].tap = false;
@@ -460,7 +495,13 @@ export function GameScreen({
         game.id !== 'classic_board' &&
         game.id !== 'sequence_master' &&
         game.id !== 'laser_lab' &&
-        game.id !== 'invisible_path'
+        game.id !== 'invisible_path' &&
+        game.id !== 'penalty_panic' &&
+        game.id !== 'mini_cricket' &&
+        game.id !== 'bullseye_battle' &&
+        game.id !== 'mini_golf' &&
+        game.id !== 'tower_trouble' &&
+        game.id !== 'target_frenzy'
       ) {
         return;
       }
@@ -483,6 +524,27 @@ export function GameScreen({
         return;
       }
 
+      // Reject taps during Penalty Panic kick animation
+      if (game.id === 'penalty_panic' && curState.phase === 'kick_anim') {
+        return;
+      }
+      if (game.id === 'bullseye_battle' && curState.phase !== 'aim') {
+        return;
+      }
+      if (game.id === 'mini_golf' && curState.phase !== 'aim') {
+        return;
+      }
+      if (game.id === 'tower_trouble' && curState.phase !== 'aim') {
+        return;
+      }
+      if (
+        game.id === 'mini_cricket' &&
+        curState.phase !== 'bowl_pick' &&
+        curState.phase !== 'ball_flight'
+      ) {
+        return;
+      }
+
       // Reject taps during Invisible Path local pass curtain
       if (game.id === 'invisible_path' && curState.localPassMode && curState.turnPassTimer > 0) {
         return;
@@ -494,7 +556,13 @@ export function GameScreen({
         if (onlineRoom.selfPlayerId === null) return;
         targetPlayer = onlineRoom.selfPlayerId;
         if (
-          (game.id === 'classic_board' || game.id === 'sequence_master') &&
+          (game.id === 'classic_board' ||
+            game.id === 'sequence_master' ||
+            game.id === 'penalty_panic' ||
+            game.id === 'mini_cricket' ||
+            game.id === 'bullseye_battle' ||
+            game.id === 'mini_golf' ||
+            game.id === 'tower_trouble') &&
           (curState?.activePlayers?.[curState.currentTurnIdx] ?? 0) !== onlineRoom.selfPlayerId
         ) {
           return;
@@ -510,7 +578,7 @@ export function GameScreen({
         return;
       }
 
-      if (game.id === 'laser_lab') {
+      if (game.id === 'laser_lab' || game.id === 'target_frenzy') {
         const firstHuman = activePlayersRef.current.find((id) => !playersRef.current[id]?.isBot);
         if (firstHuman === undefined) return;
         targetPlayer = firstHuman;
@@ -641,7 +709,7 @@ export function GameScreen({
     : humanPlayers[0] ?? activePlayers[0] ?? 0;
 
   const arenaNode = (
-    <View style={styles.arenaInner}>
+    <View style={[styles.arenaInner, game.id === 'target_frenzy' && { flex: 1, width: '100%' }]}>
       <GameArenaView
         gameId={game.id}
         state={simState}
@@ -652,11 +720,22 @@ export function GameScreen({
         viewerPlayerId={viewerPlayerId}
       />
 
-      {hud.bannerText && !result && (
-        <View style={styles.bannerPill}>
-          <Text style={styles.bannerTxt}>{hud.bannerText}</Text>
-        </View>
-      )}
+      {!ARENAS_WITH_OWN_HEADER_PILL.has(game.id) && hud.bannerText && !result && (() => {
+        const m = hud.bannerText.match(/\bP([1-4])\b/);
+        const pPal = m ? PLAYERS[Number(m[1]) - 1] : null;
+        return (
+          <View
+            style={[
+              styles.bannerPill,
+              pPal ? { backgroundColor: pPal.main } : null,
+            ]}
+          >
+            <Text style={[styles.bannerTxt, { color: pPal ? pPal.text : '#000000' }]}>
+              {hud.bannerText}
+            </Text>
+          </View>
+        );
+      })()}
 
       {inOnline && (onlineRoom.status === 'reconnecting' || onlineRoom.hostDisconnected) && !result && (
         <View pointerEvents="none" style={[styles.bannerPill, { backgroundColor: '#FEF3C7', top: 44 }]}>
@@ -720,6 +799,7 @@ export function GameScreen({
         <FullScreenControlsOverlay
           humanPlayers={humanPlayers}
           scheme={game.controls}
+          gameId={game.id}
           disabled={paused || Boolean(result)}
           onJoystickChange={sendJoystick}
           onAimChange={sendAim}
@@ -746,7 +826,9 @@ export function GameScreen({
             </View>
           )}
 
-          <View style={styles.arenaWrap}>{arenaNode}</View>
+          <View style={[styles.arenaWrap, game.id === 'target_frenzy' && { width: '100%' }]}>
+            {arenaNode}
+          </View>
 
           {game.controls === 'single_tap' && bottomPads.length > 0 && (
             <View style={styles.padStrip}>
@@ -808,7 +890,22 @@ export function GameScreen({
       {result && (
         <ScorePodium
           result={result}
-          players={players}
+          players={
+            inOnline
+              ? ([0, 1, 2, 3].map((id) => {
+                  const m = onlineRoom.players.find((pl) => pl.playerId === id);
+                  if (!m) return players[id];
+                  return {
+                    id: id as PlayerId,
+                    active: true,
+                    isBot: Boolean(m.isBot),
+                    name: m.name,
+                    tournamentScore: m.grandTotal ?? 0,
+                    onlineClientId: m.clientId,
+                  };
+                }) as PlayerSlot[])
+              : players
+          }
           gameTitle={game.title}
           isOnlineGuest={isOnlineGuest}
           onPlayAgain={onPlayAgain}

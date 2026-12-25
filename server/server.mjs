@@ -6,6 +6,22 @@ const PORT = Number(process.env.PORT || 8787);
 const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS || 20_000);
 const ROOM_CONFIRM_TIMEOUT_MS = Number(process.env.ROOM_CONFIRM_TIMEOUT_MS || 10_000);
 const CREATE_IDEMPOTENCY_TTL_MS = 120_000;
+const DEPARTED_SCORE_TTL_MS = 30 * 60_000;
+
+const TWO_OR_FOUR_ONLY = new Set([
+  'tug_masters',
+  'penalty_panic',
+  'mini_football',
+  'mini_cricket',
+  'cops_vs_robbers',
+]);
+
+function isSupportedOnlineCount(gameId, count) {
+  if (TWO_OR_FOUR_ONLY.has(gameId)) {
+    return count === 2 || count === 4;
+  }
+  return count >= 2 && count <= 4;
+}
 
 const rooms = new Map();
 /** Same-socket create_room idempotency records: requestId -> { ws, roomCode, createdAt } */
@@ -71,8 +87,19 @@ function deleteRoom(room) {
     m.roomCode = null;
   }
   room.members = [];
+  if (room.departedScores) room.departedScores.clear();
+  if (room.scoredMatchIds) room.scoredMatchIds.clear();
   purgeCreatesForRoom(room.code);
   rooms.delete(room.code);
+}
+
+function pruneDepartedScores(room, now = Date.now()) {
+  if (!room.departedScores) return;
+  for (const [cid, entry] of room.departedScores.entries()) {
+    if (now - entry.departedAt > DEPARTED_SCORE_TTL_MS) {
+      room.departedScores.delete(cid);
+    }
+  }
 }
 
 function sendJson(ws, payload) {
@@ -91,15 +118,19 @@ function broadcastRoom(room, payload, exceptClientId = null) {
   }
 }
 
-/** Never exposes reconnectToken or socket objects. */
+/** Never exposes reconnectToken or socket objects. Always sorted by playerId so every client sees identical order. */
 function publicPlayers(room) {
-  return room.members.map((m) => ({
-    clientId: m.clientId,
-    playerId: m.playerId,
-    name: m.name,
-    isHost: m.clientId === room.hostId,
-    connected: m.disconnectedAt === null && Boolean(m.ws && m.ws.readyState === 1),
-  }));
+  return [...room.members]
+    .sort((a, b) => a.playerId - b.playerId)
+    .map((m) => ({
+      clientId: m.clientId,
+      playerId: m.playerId,
+      name: m.name,
+      isHost: !m.isBot && m.clientId === room.hostId,
+      isBot: Boolean(m.isBot),
+      grandTotal: m.grandTotal || 0,
+      connected: m.isBot ? true : (m.disconnectedAt === null && Boolean(m.ws && m.ws.readyState === 1)),
+    }));
 }
 
 function nextSlotId(room) {
@@ -172,22 +203,34 @@ function removeMemberImmediately(room, clientId, reason = 'left') {
 
   clearMemberTimers(target);
   const wasHost = room.hostId === clientId;
+  // Preserve grandTotal for the lifetime of the party session (including leaves,
+  // disconnects, and grace expiry) so rejoining the SAME room restores identity & score.
+  if (!target.isBot && target.reconnectToken && (target.grandTotal || 0) > 0) {
+    if (!room.departedScores) room.departedScores = new Map();
+    pruneDepartedScores(room);
+    room.departedScores.set(target.clientId, {
+      token: target.reconnectToken,
+      grandTotal: target.grandTotal || 0,
+      name: target.name,
+      departedAt: Date.now(),
+    });
+  }
   target.reconnectToken = '';
   target.roomCode = null;
   target.ws = null;
   room.members = room.members.filter((m) => m.clientId !== clientId);
 
-  if (room.members.length === 0) {
+  if (room.members.filter((m) => !m.isBot).length === 0) {
     deleteRoom(room);
     return;
   }
 
   if (wasHost) {
     const connectedMembers = room.members.filter(
-      (m) => m.disconnectedAt === null && m.ws && m.ws.readyState === 1
+      (m) => !m.isBot && m.disconnectedAt === null && m.ws && m.ws.readyState === 1
     );
     if (connectedMembers.length === 0) {
-      // No connected clients remain to host or hold state — clean up entire room consistently
+      // No connected human clients remain to host or hold state — clean up entire room consistently
       deleteRoom(room);
       return;
     }
@@ -319,9 +362,11 @@ wss.on('connection', (ws) => {
       const member = {
         clientId: crypto.randomUUID(),
         ws,
+        isBot: false,
         name: String(msg.name || 'Host').slice(0, 14),
         roomCode: code,
         playerId: 0,
+        grandTotal: 0,
         reconnectToken: generateReconnectToken(),
         disconnectedAt: null,
         graceTimer: null,
@@ -338,6 +383,8 @@ wss.on('connection', (ws) => {
         status: 'lobby',
         activeGame: null,
         matchSeq: 0,
+        scoredMatchIds: new Set(),
+        departedScores: new Map(),
         members: [member],
       };
 
@@ -404,6 +451,7 @@ wss.on('connection', (ws) => {
       if (
         !room ||
         !member ||
+        member.isBot ||
         member.disconnectedAt === null ||
         Date.now() - member.disconnectedAt > RECONNECT_GRACE_MS ||
         !tokensMatch(member.reconnectToken, providedToken)
@@ -463,12 +511,33 @@ wss.on('connection', (ws) => {
         return;
       }
 
+      // If returning player presents matching previousClientId + previousReconnectToken
+      // for this exact room, restore their stable identity & preserved grandTotal!
+      pruneDepartedScores(room);
+      let restoredClientId = null;
+      let restoredScore = 0;
+      const prevClientId = typeof msg.previousClientId === 'string' ? msg.previousClientId : '';
+      const prevToken = msg.previousReconnectToken;
+      if (prevClientId && prevToken && room.departedScores && room.departedScores.has(prevClientId)) {
+        const saved = room.departedScores.get(prevClientId);
+        if (tokensMatch(saved.token, prevToken)) {
+          const alreadyActive = room.members.some((m) => m.clientId === prevClientId);
+          if (!alreadyActive) {
+            restoredClientId = prevClientId;
+            restoredScore = saved.grandTotal || 0;
+            room.departedScores.delete(prevClientId);
+          }
+        }
+      }
+
       const member = {
-        clientId: crypto.randomUUID(),
+        clientId: restoredClientId || crypto.randomUUID(),
         ws,
+        isBot: false,
         name: String(msg.name || `P${slot + 1}`).slice(0, 14),
         roomCode: code,
         playerId: slot,
+        grandTotal: restoredScore,
         reconnectToken: generateReconnectToken(),
         disconnectedAt: null,
         graceTimer: null,
@@ -494,6 +563,44 @@ wss.on('connection', (ws) => {
     const room = rooms.get(activeMember.roomCode);
     if (!room) return;
 
+    if (msg.type === 'add_bot' && activeMember.clientId === room.hostId) {
+      if (room.status !== 'lobby') return;
+      const requested = Number.isInteger(msg.count) ? Math.max(1, Math.min(3, msg.count)) : 1;
+      let added = 0;
+      for (let i = 0; i < requested; i++) {
+        const slot = nextSlotId(room);
+        if (slot === null) break;
+        room.members.push({
+          clientId: `bot-${crypto.randomUUID()}`,
+          ws: null,
+          isBot: true,
+          name: `Bot ${slot + 1}`,
+          roomCode: room.code,
+          playerId: slot,
+          grandTotal: 0,
+          reconnectToken: '',
+          disconnectedAt: null,
+          graceTimer: null,
+        });
+        added += 1;
+      }
+      if (added > 0) {
+        broadcastRoomUpdate(room);
+      }
+      return;
+    }
+
+    if (msg.type === 'remove_bot' && activeMember.clientId === room.hostId) {
+      if (room.status !== 'lobby') return;
+      const targetBot = typeof msg.clientId === 'string' && msg.clientId
+        ? room.members.find((m) => m.isBot && m.clientId === msg.clientId)
+        : [...room.members].filter((m) => m.isBot).sort((a, b) => b.playerId - a.playerId)[0];
+      if (!targetBot) return;
+      room.members = room.members.filter((m) => m.clientId !== targetBot.clientId);
+      broadcastRoomUpdate(room);
+      return;
+    }
+
     if (msg.type === 'select_game' && activeMember.clientId === room.hostId) {
       room.selectedGame = msg.gameId || room.selectedGame;
       room.variant = msg.variant || room.variant;
@@ -504,9 +611,25 @@ wss.on('connection', (ws) => {
     if (msg.type === 'start_game' && activeMember.clientId === room.hostId) {
       const gameId = msg.gameId || room.selectedGame;
       const variant = msg.variant || room.variant || 'tictactoe';
-      const activePlayers = Array.isArray(msg.activePlayers) && msg.activePlayers.length > 0
-        ? msg.activePlayers
-        : room.members.map((m) => m.playerId);
+      const roomPlayerIds = room.members.map((m) => m.playerId).sort((a, b) => a - b);
+      const validIdSet = new Set(roomPlayerIds);
+      const requestedPlayers = Array.isArray(msg.activePlayers) && msg.activePlayers.length > 0
+        ? [...new Set(msg.activePlayers.filter((id) => validIdSet.has(id)))]
+        : roomPlayerIds;
+      const activePlayers = requestedPlayers.length > 0 ? requestedPlayers : roomPlayerIds;
+
+      if (!isSupportedOnlineCount(gameId, activePlayers.length)) {
+        const reqText = TWO_OR_FOUR_ONLY.has(gameId)
+          ? 'Requires 2 or 4 players.'
+          : 'Requires 2–4 players.';
+        sendJson(ws, {
+          type: 'error',
+          code: 'INVALID_PLAYER_COUNT',
+          message: `Cannot start ${gameId}: ${reqText}`,
+        });
+        return;
+      }
+
       const seed = Number.isFinite(msg.seed) ? msg.seed : Math.floor(Math.random() * 1_000_000);
       const matchId = msg.matchId || `${room.code}-${++room.matchSeq}-${seed}`;
 
@@ -537,6 +660,43 @@ wss.on('connection', (ws) => {
         seed,
         players: room.activeGame.players,
       });
+      return;
+    }
+
+    if (msg.type === 'match_result' && activeMember.clientId === room.hostId) {
+      const matchId = typeof msg.matchId === 'string' ? msg.matchId : '';
+      if (
+        !matchId ||
+        !room.activeGame ||
+        room.activeGame.matchId !== matchId ||
+        room.scoredMatchIds.has(matchId)
+      ) {
+        return;
+      }
+      room.scoredMatchIds.add(matchId);
+      const rawWinners = Array.isArray(msg.winnerIds) ? [...new Set(msg.winnerIds)] : [];
+      const lockedBySlot = new Map(
+        room.activeGame.players.map((p) => [p.playerId, p.clientId])
+      );
+      let updated = false;
+      for (const pid of rawWinners) {
+        const winnerClientId = lockedBySlot.get(pid);
+        if (!winnerClientId) continue;
+        const member = room.members.find((m) => m.clientId === winnerClientId);
+        if (member) {
+          member.grandTotal = (member.grandTotal || 0) + 1;
+          updated = true;
+        } else if (room.departedScores && room.departedScores.has(winnerClientId)) {
+          // Even if the winner disconnected slightly before match end, preserve their earned point!
+          const saved = room.departedScores.get(winnerClientId);
+          saved.grandTotal = (saved.grandTotal || 0) + 1;
+        }
+      }
+      room.activeGame.scored = true;
+      if (updated) {
+        room.activeGame.players = publicPlayers(room);
+        broadcastRoomUpdate(room);
+      }
       return;
     }
 

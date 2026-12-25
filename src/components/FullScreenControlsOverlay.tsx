@@ -7,7 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { ControlScheme, PlayerId } from '../types';
+import { ControlScheme, GameId, PlayerId } from '../types';
 import { PLAYERS, THEME } from '../theme';
 import { tapHaptic } from './SoundFeedback';
 import {
@@ -22,6 +22,7 @@ import { computeControlsLayout } from './controlsLayout';
 interface Props {
   humanPlayers: PlayerId[];
   scheme: ControlScheme;
+  gameId?: GameId;
   disabled?: boolean;
   onJoystickChange: (
     playerId: PlayerId,
@@ -45,7 +46,8 @@ const MOVE_KNOB_SIZE = 44;
 const MOVE_KNOB_RADIUS = MOVE_KNOB_SIZE / 2;
 const MOVE_MAX_TRAVEL = 44;
 
-function getActionLabel(scheme: ControlScheme): string {
+function getActionLabel(scheme: ControlScheme, gameId?: GameId): string {
+  if (gameId === 'mini_football') return 'SHOOT';
   if (scheme === 'turn_fire') return 'FIRE';
   if (scheme === 'paddle_lr') return 'SLAP';
   if (scheme === 'turn_only') return 'BOOST';
@@ -64,6 +66,7 @@ function getActionLabel(scheme: ControlScheme): string {
 export function FullScreenControlsOverlay({
   humanPlayers,
   scheme,
+  gameId,
   disabled = false,
   onJoystickChange,
   onAimChange,
@@ -334,7 +337,7 @@ export function FullScreenControlsOverlay({
           },
         };
 
-  const actionLabel = getActionLabel(scheme);
+  const actionLabel = getActionLabel(scheme, gameId);
   const webTouchStyle =
     Platform.OS === 'web'
       ? ({ touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none' } as object)
@@ -485,8 +488,9 @@ export function FullScreenControlsOverlay({
                   width: knobSize,
                   height: knobSize,
                   borderRadius: knobR,
-                  backgroundColor: active ? pal.main : THEME.gold,
-                  borderBottomColor: active ? pal.dark : THEME.goldDark,
+                  backgroundColor: pal.main,
+                  borderBottomColor: pal.dark,
+                  opacity: active ? 1 : 0.88,
                   transform: [
                     { translateX: knobX },
                     { translateY: knobY },
@@ -498,7 +502,7 @@ export function FullScreenControlsOverlay({
               <Text
                 style={[
                   styles.fireKnobTxt,
-                  { color: active ? pal.text : THEME.ink },
+                  { color: pal.text },
                 ]}
               >
                 ⌖
@@ -506,7 +510,7 @@ export function FullScreenControlsOverlay({
               <Text
                 style={[
                   styles.fireKnobSub,
-                  { color: active ? pal.text : THEME.ink },
+                  { color: pal.text },
                 ]}
               >
                 AIM
@@ -534,9 +538,10 @@ export function FullScreenControlsOverlay({
                 borderRadius: btn.radius,
                 left: btn.cx - btn.radius,
                 top: btn.cy - btn.radius,
-                backgroundColor: pressed ? pal.main : 'rgba(255, 209, 102, 0.9)',
+                backgroundColor: pal.main,
+                opacity: pressed ? 1 : 0.92,
                 borderColor: THEME.border,
-                borderBottomColor: pressed ? pal.dark : THEME.goldDark,
+                borderBottomColor: pal.dark,
                 borderBottomWidth: pressed ? 2 : 5,
                 transform: [
                   { rotate: rotated ? '180deg' : '0deg' },
@@ -549,7 +554,7 @@ export function FullScreenControlsOverlay({
               style={[
                 styles.actionLabel,
                 {
-                  color: pressed ? pal.text : THEME.ink,
+                  color: pal.text,
                   fontSize: humanPlayers.length > 2 ? 11 : 13,
                 },
               ]}
@@ -559,7 +564,7 @@ export function FullScreenControlsOverlay({
             <Text
               style={[
                 styles.actionSub,
-                { color: pressed ? 'rgba(255,255,255,0.9)' : THEME.inkSoft },
+                { color: 'rgba(255,255,255,0.92)' },
               ]}
             >
               {pal.short}
@@ -574,6 +579,8 @@ export function FullScreenControlsOverlay({
           <Text style={styles.hintTxt}>
             {useFireStick
               ? 'TOUCH TO MOVE · DRAG ⌖ TO AIM & FIRE'
+              : gameId === 'mini_football'
+              ? 'TOUCH TO DRIBBLE · TAP SHOOT!'
               : scheme === 'move_only'
               ? 'TOUCH ANYWHERE TO MOVE'
               : scheme === 'paddle_lr'

@@ -21,6 +21,8 @@ export interface MazeRunner {
   unlockedExit: boolean;
   reachedExit: boolean;
   finishTime: number | null;
+  /** Round wins (first to MAZE_WIN_SCORE = 3 wins the overall match) */
+  points: number;
   score: number;
 }
 
@@ -37,6 +39,15 @@ export interface MazeEscapeState {
   exitX: number;
   exitY: number;
   requiredKeys: number;
+  winScore: number;
+  roundNumber: number;
+  roundFreeze: number;
+  roundWinnerId: PlayerId | null;
+  /** Prevents double-awarding a point for the same escape round */
+  roundAwarded: boolean;
+  /** Incremented on round score / reset so online snapshots flush immediately */
+  koSeq: number;
+  baseSeed: number;
   keys: MazeKey[];
   runners: MazeRunner[];
   elapsed: number;
@@ -49,9 +60,11 @@ export const MAZE_ROWS = 11;
 export const MAZE_COLS = 11;
 export const MAZE_MARGIN = 12;
 export const MAZE_CELL = (ARENA_SIZE - MAZE_MARGIN * 2) / MAZE_COLS;
+export const MAZE_WIN_SCORE = 3;
 
 const REQUIRED_KEYS = 3;
 const TIME_LIMIT = 120;
+const ROUND_FREEZE_DURATION = 1.35;
 const RUNNER_RADIUS = 10.5;
 const RUNNER_SPEED = 116;
 
@@ -327,6 +340,7 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
         unlockedExit: false,
         reachedExit: false,
         finishTime: null,
+        points: 0,
         score: 0,
       };
     });
@@ -343,6 +357,13 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
       exitX: exitPos.x,
       exitY: exitPos.y,
       requiredKeys: REQUIRED_KEYS,
+      winScore: MAZE_WIN_SCORE,
+      roundNumber: 1,
+      roundFreeze: 0,
+      roundWinnerId: null,
+      roundAwarded: false,
+      koSeq: 0,
+      baseSeed: seed,
       keys,
       runners,
       elapsed: 0,
@@ -360,6 +381,47 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
     if (state.finished) return state;
 
     const elapsed = state.elapsed + dt;
+
+    // Brief celebration pause after a round escape before resetting to the next round
+    if (state.roundFreeze > 0) {
+      const roundFreeze = state.roundFreeze - dt;
+      if (roundFreeze <= 0) {
+        const nextRound = state.roundNumber + 1;
+        const roundSeed = (state.baseSeed + nextRound * 7919) >>> 0;
+        const walls = buildMazeWalls(roundSeed);
+        const keys = placeFairKeys(walls, roundSeed);
+        const runners = state.runners.map((r) => {
+          const sp = SPAWN_CELLS[r.id] ?? SPAWN_CELLS[0];
+          const pos = cellCenter(sp.row, sp.col);
+          return {
+            ...r,
+            x: pos.x,
+            y: pos.y,
+            vx: 0,
+            vy: 0,
+            collectedKeyIds: [],
+            keysCollected: 0,
+            unlockedExit: false,
+            reachedExit: false,
+            finishTime: null,
+          };
+        });
+        return {
+          ...state,
+          walls,
+          keys,
+          runners,
+          roundNumber: nextRound,
+          roundFreeze: 0,
+          roundWinnerId: null,
+          roundAwarded: false,
+          koSeq: state.koSeq + 1,
+          elapsed: 0,
+        };
+      }
+      return { ...state, elapsed, roundFreeze };
+    }
+
     const runners = state.runners.map((r) => ({
       ...r,
       collectedKeyIds: [...r.collectedKeyIds],
@@ -422,8 +484,14 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
       }
     }
 
-    // 3. Collect keys & check exit gate
+    // 3. Collect keys & check exit gate (award exactly 1 point per round escape; first to 3 wins!)
+    let roundWinnerId = state.roundWinnerId;
+    let roundAwarded = state.roundAwarded;
+    let roundFreeze = state.roundFreeze;
     let winnerId: PlayerId | null = null;
+    let finished = false;
+    let koSeq = state.koSeq;
+
     for (const r of runners) {
       for (const k of state.keys) {
         if (!r.collectedKeyIds.includes(k.id) && dist(r.x, r.y, k.x, k.y) < r.radius + 10) {
@@ -436,23 +504,39 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
         }
       }
 
-      if (r.unlockedExit && dist(r.x, r.y, state.exitX, state.exitY) < r.radius + 12) {
+      if (!roundAwarded && r.unlockedExit && dist(r.x, r.y, state.exitX, state.exitY) < r.radius + 12) {
+        roundAwarded = true;
+        roundWinnerId = r.id;
         r.reachedExit = true;
         r.finishTime = elapsed;
+        r.points += 1;
         r.score += 250 + Math.max(0, Math.round((state.timeLimit - elapsed) * 2));
-        if (winnerId === null) {
+        koSeq += 1;
+
+        if (r.points >= state.winScore) {
           winnerId = r.id;
+          finished = true;
+        } else {
+          roundFreeze = ROUND_FREEZE_DURATION;
         }
+        break;
       }
     }
 
-    const timedOut = elapsed >= state.timeLimit;
-    const finished = winnerId !== null || timedOut;
+    // If round timer expires with no escaper, reset a fresh round without awarding a point
+    if (!roundAwarded && elapsed >= state.timeLimit) {
+      roundFreeze = 0.05;
+      koSeq += 1;
+    }
 
     return {
       ...state,
       runners,
       elapsed,
+      roundWinnerId,
+      roundAwarded,
+      roundFreeze,
+      koSeq,
       winnerId,
       finished,
     };
@@ -460,7 +544,7 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
 
   computeBotInput(state: MazeEscapeState, playerId: PlayerId): GameInput {
     const me = state.runners.find((r) => r.id === playerId);
-    if (!me || state.finished) return EMPTY_INPUT();
+    if (!me || state.finished || state.roundFreeze > 0) return EMPTY_INPUT();
 
     const curCol = clamp(Math.floor((me.x - state.margin) / state.cellSize), 0, state.cols - 1);
     const curRow = clamp(Math.floor((me.y - state.margin) / state.cellSize), 0, state.rows - 1);
@@ -515,19 +599,20 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
   },
 
   getHud(state: MazeEscapeState) {
+    const rw = state.roundWinnerId !== null ? `P${state.roundWinnerId + 1} +1 PT!` : null;
     return {
-      timerText: formatTime(state.timeLimit - state.elapsed),
+      timerText: `R${state.roundNumber} · ${formatTime(state.timeLimit - state.elapsed)}`,
       bannerText:
-        state.runners.some((r) => r.unlockedExit) && !state.finished ? 'EXIT OPEN!' : undefined,
+        state.roundFreeze > 0 && rw && !state.finished
+          ? rw
+          : state.runners.some((r) => r.unlockedExit) && !state.finished
+          ? 'EXIT OPEN!'
+          : undefined,
       entries: state.runners.map((r) => ({
         playerId: r.id,
-        value: r.reachedExit
-          ? 'ESC!'
-          : r.unlockedExit
-          ? 'EXIT!'
-          : `🔑${r.keysCollected}/${state.requiredKeys}`,
+        value: `${r.points}/${state.winScore} · 🔑${r.keysCollected}`,
         alive: true,
-        highlight: r.reachedExit || r.unlockedExit,
+        highlight: r.reachedExit || r.unlockedExit || r.points === state.winScore,
       })),
     };
   },
@@ -535,36 +620,24 @@ export const mazeEscapeEngine: GameEngine<MazeEscapeState> = {
   getResult(state: MazeEscapeState): RoundResult | null {
     if (!state.finished) return null;
     const sorted = [...state.runners].sort((a, b) => {
-      if (a.reachedExit !== b.reachedExit) return a.reachedExit ? -1 : 1;
-      if (a.reachedExit && b.reachedExit) return (a.finishTime ?? 999) - (b.finishTime ?? 999);
-      if (b.keysCollected !== a.keysCollected) return b.keysCollected - a.keysCollected;
-      const da = dist(a.x, a.y, state.exitX, state.exitY);
-      const db = dist(b.x, b.y, state.exitX, state.exitY);
-      return da - db;
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.score !== a.score) return b.score - a.score;
+      return a.id - b.id;
     });
 
-    const top = sorted[0];
-    const winners = top.reachedExit
-      ? sorted
-          .filter(
-            (r) =>
-              r.reachedExit && Math.abs((r.finishTime ?? 0) - (top.finishTime ?? 0)) < 0.05
-          )
-          .map((r) => r.id)
-      : [top.id];
+    const topPoints = sorted[0].points;
+    const winners = sorted.filter((r) => r.points === topPoints).map((r) => r.id);
 
     const stats: Record<number, string> = {};
     for (const r of state.runners) {
-      stats[r.id] = r.reachedExit
-        ? `${r.finishTime?.toFixed(1)}s · ${r.score}pt`
-        : `${r.keysCollected}/${state.requiredKeys} keys`;
+      stats[r.id] = `${r.points}/${state.winScore} pts · ${r.score}xp`;
     }
 
     return {
       winnerIds: winners,
       rankings: sorted.map((r) => r.id),
-      summary: top.reachedExit ? 'Escaped the maze!' : 'Time up — closest escape!',
-      statLabel: 'Finish / Keys',
+      summary: `First to ${state.winScore} escapes!`,
+      statLabel: 'Escapes',
       stats,
     };
   },

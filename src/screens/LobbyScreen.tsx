@@ -1,6 +1,11 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BoardVariant, GameMeta, OnlineRoomState, PlayerSlot } from '../types';
+import {
+  getPlayerCountRequirementLabel,
+  isPlayerCountSupported,
+  supportsOnlineBots,
+} from '../games/playerRules';
 import { PLAYERS, THEME } from '../theme';
 import { GameIconSvg } from '../components/GameIconSvg';
 import { ArcadeButton } from '../components/ArcadeButton';
@@ -14,6 +19,8 @@ interface Props {
   onlineRoom: OnlineRoomState;
   onChangeVariant: (v: BoardVariant) => void;
   onToggleBot: (playerId: number) => void;
+  onAddBot?: (count?: number) => void;
+  onRemoveBot?: (clientId?: string) => void;
   onStart: () => void;
   onBack: () => void;
 }
@@ -26,6 +33,8 @@ export function LobbyScreen({
   onlineRoom,
   onChangeVariant,
   onToggleBot,
+  onAddBot,
+  onRemoveBot,
   onStart,
   onBack,
 }: Props) {
@@ -33,10 +42,27 @@ export function LobbyScreen({
   const activeSlots = inOnline
     ? onlineRoom.players.map((p) => ({
         id: p.playerId,
+        clientId: p.clientId,
         name: p.name,
-        isBot: false,
+        isBot: Boolean(p.isBot),
+        grandTotal: p.grandTotal ?? 0,
       }))
-    : players.slice(0, playerCount);
+    : players.slice(0, playerCount).map((p) => ({
+        id: p.id,
+        clientId: undefined,
+        name: p.name,
+        isBot: p.isBot,
+        grandTotal: p.tournamentScore,
+      }));
+  const countInvalid = inOnline
+    ? !isPlayerCountSupported(game.id, activeSlots.length)
+    : (game.id === 'tug_masters' ||
+        game.id === 'penalty_panic' ||
+        game.id === 'mini_football' ||
+        game.id === 'mini_cricket' ||
+        game.id === 'cops_vs_robbers') &&
+      activeSlots.length === 3;
+  const botsAllowed = supportsOnlineBots(game.id);
 
   return (
     <ScrollView
@@ -139,10 +165,19 @@ export function LobbyScreen({
                 <View style={[styles.pBadge, { backgroundColor: pal.main }]}>
                   <Text style={[styles.pBadgeTxt, { color: pal.text }]}>{pal.short}</Text>
                 </View>
-                <Text style={styles.pName}>{slot.name}</Text>
-                <Text style={styles.pType}>
-                  {inOnline ? 'ONLINE' : slot.isBot ? 'AI BOT' : isLastHuman ? 'HUMAN ★' : 'HUMAN'}
-                </Text>
+                <Text style={styles.pName} numberOfLines={1}>{slot.name}</Text>
+                <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                  <Text style={styles.pType}>
+                    {slot.isBot
+                      ? 'BOT'
+                      : inOnline
+                      ? 'HUMAN'
+                      : isLastHuman
+                      ? 'HUMAN ★'
+                      : 'HUMAN'}
+                  </Text>
+                  <Text style={styles.pScore}>★ {slot.grandTotal}</Text>
+                </View>
               </Pressable>
             );
           })}
@@ -152,27 +187,65 @@ export function LobbyScreen({
           <Text style={styles.hint}>At least 1 player stays Human — tap others to toggle Human / AI Bot</Text>
         )}
 
-        {game.id === 'tug_masters' && activeSlots.length === 3 && (
+        {inOnline && onlineRoom.isHost && onlineRoom.status === 'lobby' && (
+          <View style={styles.onlineBotControls}>
+            {botsAllowed ? (
+              <>
+                {[1, 2, 3]
+                  .filter((n) => n <= 4 - activeSlots.length)
+                  .map((n) => (
+                    <ArcadeButton
+                      key={n}
+                      label={`+${n} BOT${n > 1 ? 'S' : ''}`}
+                      onPress={() => onAddBot?.(n)}
+                      color="#FFFFFF"
+                      darkColor="#CBD5E1"
+                      textColor="#158C41"
+                      small
+                    />
+                  ))}
+                {activeSlots.some((s) => s.isBot) && (
+                  <ArcadeButton
+                    label="− REMOVE BOT"
+                    onPress={() => onRemoveBot?.()}
+                    color="#FFE3E4"
+                    darkColor="#DC2626"
+                    textColor="#991B1B"
+                    small
+                  />
+                )}
+              </>
+            ) : (
+              <Text style={styles.hint}>Bots are unavailable for this game.</Text>
+            )}
+          </View>
+        )}
+
+        {countInvalid && (
           <Text style={[styles.tttNotice, { width: '100%', marginTop: 10 }]}>
-            Tug Masters is disabled in 3-player mode because it requires equal teams: 2 players (1v1) or 4 players (2v2).
+            {inOnline
+              ? `${game.title}: ${getPlayerCountRequirementLabel(game.id)}. Wait for friends to join or add optional bots.`
+              : `${game.title} is disabled in 3-player mode. Switch to 2 players or 4 players for fair turns and teams.`}
           </Text>
         )}
 
         <ArcadeButton
           label={
-            game.id === 'tug_masters' && activeSlots.length === 3
-              ? 'UNAVAILABLE IN 3P'
+            countInvalid
+              ? inOnline
+                ? `LOCKED · ${getPlayerCountRequirementLabel(game.id).toUpperCase()}`
+                : 'UNAVAILABLE IN 3P'
               : inOnline && !onlineRoom.isHost
               ? 'WAITING FOR HOST...'
               : 'PLAY NOW ▶'
           }
           onPress={onStart}
-          color={game.id === 'tug_masters' && activeSlots.length === 3 ? '#94A3B8' : '#22C55E'}
-          darkColor={game.id === 'tug_masters' && activeSlots.length === 3 ? '#64748B' : '#158C41'}
+          color={countInvalid ? '#94A3B8' : '#22C55E'}
+          darkColor={countInvalid ? '#64748B' : '#158C41'}
           textColor="#FFFFFF"
-          disabled={(inOnline && !onlineRoom.isHost) || (game.id === 'tug_masters' && activeSlots.length === 3)}
+          disabled={(inOnline && !onlineRoom.isHost) || countInvalid}
           style={{ width: '100%', marginTop: 14 }}
-          textStyle={{ fontSize: 20 }}
+          textStyle={{ fontSize: countInvalid && inOnline ? 14 : 20 }}
         />
       </View>
     </ScrollView>
@@ -355,9 +428,21 @@ const styles = StyleSheet.create({
     color: THEME.ink,
   },
   pType: {
-    fontSize: 10,
+    fontSize: 9.5,
     fontWeight: '900',
     color: THEME.inkSoft,
+  },
+  pScore: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    color: '#B45309',
+  },
+  onlineBotControls: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 10,
+    justifyContent: 'center',
+    flexWrap: 'wrap',
   },
   hint: {
     fontSize: 11,

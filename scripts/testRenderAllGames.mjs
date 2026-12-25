@@ -43,12 +43,23 @@ try {
       'src/games/tugMasters.ts',
       'src/games/laserLab.ts',
       'src/games/invisiblePath.ts',
+      'src/games/penaltyPanic.ts',
+      'src/games/miniFootball.ts',
+      'src/games/miniCricket.ts',
+      'src/games/bullseyeBattle.ts',
+      'src/games/diamondHeist.ts',
+      'src/games/copsVsRobbers.ts',
+      'src/games/miniGolf.ts',
+      'src/games/towerTrouble.ts',
+      'src/games/spinClash.ts',
+      'src/games/targetFrenzy.ts',
       'src/games/registry.ts',
       'src/components/multitouch.ts',
       'src/components/controlsLayout.ts',
       'src/components/SoundFeedback.ts',
       'src/components/ArcadeButton.tsx',
       'src/components/CornerControls.tsx',
+      'src/components/FixedAimJoystick.tsx',
       'src/components/FullScreenControlsOverlay.tsx',
       'src/components/GameArenaSvg.tsx',
       'src/components/ScorePodium.tsx',
@@ -142,7 +153,14 @@ try {
 
   let renders = 0;
   for (const game of GAMES) {
-    const counts = game.id === 'tug_masters' ? [2, 4] : [2, 3, 4];
+    const counts =
+      game.id === 'tug_masters' ||
+      game.id === 'penalty_panic' ||
+      game.id === 'mini_football' ||
+      game.id === 'mini_cricket' ||
+      game.id === 'cops_vs_robbers'
+        ? [2, 4]
+        : [2, 3, 4];
     for (const count of counts) {
       const variants = game.id === 'classic_board' ? (count === 2 ? ['tictactoe', 'memory'] : ['memory']) : ['tictactoe'];
       for (const variant of variants) {

@@ -13,6 +13,7 @@ import {
   RoundResult,
 } from './src/types';
 import { GAMES, getGameMeta } from './src/games/registry';
+import { isPlayerCountSupported } from './src/games/playerRules';
 import { PLAYERS, THEME } from './src/theme';
 import { HomeScreen } from './src/screens/HomeScreen';
 import { LobbyScreen } from './src/screens/LobbyScreen';
@@ -29,6 +30,14 @@ import {
   resolveRetryPlan,
 } from './src/net/sessionState';
 import { initAdMobOnce } from './src/services/adMobInit';
+
+const NO_3P_GAMES: ReadonlySet<GameId> = new Set([
+  'tug_masters',
+  'penalty_panic',
+  'mini_football',
+  'mini_cricket',
+  'cops_vs_robbers',
+]);
 
 type Route = 'home' | 'lobby' | 'game';
 
@@ -69,6 +78,10 @@ export default function App() {
   const onlineClientRef = useRef<OnlineClient | null>(null);
   /** Memory-only active session metadata (does not survive app termination). */
   const sessionRef = useRef<ActiveSession | null>(null);
+  /** Preserves previous credentials for same-room rejoin score recovery after grace expiry. */
+  const departedSessionRef = useRef<ActiveSession | null>(null);
+  /** Tracks pending match result on Host so a flaky drop right at game-over retries cleanly (server dedupes). */
+  const pendingMatchResultRef = useRef<{ matchId: string; winnerIds: PlayerId[] } | null>(null);
   /** Single in-flight / retryable create-or-join action lock. */
   const pendingActionRef = useRef<PendingAction | null>(null);
   /** Tracks first disconnect timestamp so rapid socket flaps never reset the 18s budget. */
@@ -102,6 +115,7 @@ export default function App() {
             clientId: msg.clientId,
             reconnectToken: msg.reconnectToken,
           };
+          departedSessionRef.current = sessionRef.current;
         }
         onlineClientRef.current?.acknowledgeRoom(msg.roomCode);
         onlineClientRef.current?.setHeartbeatMode(msg.activeGame ? 'playing' : 'lobby');
@@ -109,6 +123,17 @@ export default function App() {
         disconnectStartedAtRef.current = null;
         resumeInFlightRef.current = false;
         actionInFlightRef.current = false;
+        if (
+          msg.isHost &&
+          msg.activeGame &&
+          pendingMatchResultRef.current &&
+          pendingMatchResultRef.current.matchId === msg.activeGame.matchId
+        ) {
+          onlineClientRef.current?.reportMatchResult(
+            pendingMatchResultRef.current.matchId,
+            pendingMatchResultRef.current.winnerIds
+          );
+        }
 
         const joinedRoom: OnlineRoomState = {
           roomCode: msg.roomCode,
@@ -183,9 +208,9 @@ export default function App() {
                 ? 'reconnecting'
                 : msg.status === 'playing'
                 ? 'playing'
-                : prev.status === 'playing'
-                ? 'playing'
-                : 'lobby',
+                : msg.status === 'lobby'
+                ? 'lobby'
+                : prev.status,
           };
         });
         setSelectedGameId(msg.selectedGame);
@@ -209,8 +234,8 @@ export default function App() {
         }));
         break;
       case 'game_start': {
-        if (msg.gameId === 'tug_masters' && msg.activePlayers.length === 3) {
-          // Tug Masters requires equal teams (2P 1v1 or 4P 2v2); refuse 3P starts cleanly
+        if (!isPlayerCountSupported(msg.gameId, msg.activePlayers.length)) {
+          // Enforce exact supported player counts on online game starts
           break;
         }
         const matchKey = msg.matchId || `${msg.gameId}:${msg.seed}:${msg.activePlayers.join(',')}`;
@@ -281,6 +306,7 @@ export default function App() {
       }
       case 'return_lobby':
         lastMatchIdRef.current = null;
+        pendingMatchResultRef.current = null;
         setLockedActivePlayers(null);
         setRemoteState(null);
         setRemoteCountdown(null);
@@ -297,11 +323,16 @@ export default function App() {
       case 'error':
         actionInFlightRef.current = false;
         if (msg.code === 'RESUME_FAILED') {
+          // Keep departedSessionRef so rejoining the SAME room can recover preserved grandTotal!
+          if (sessionRef.current) {
+            departedSessionRef.current = sessionRef.current;
+          }
           sessionRef.current = null;
           pendingActionRef.current = null;
           disconnectStartedAtRef.current = null;
           resumeInFlightRef.current = false;
           lastMatchIdRef.current = null;
+          pendingMatchResultRef.current = null;
           setLockedActivePlayers(null);
           onlineClientRef.current?.disconnect();
           setRemoteState(null);
@@ -336,10 +367,17 @@ export default function App() {
         }
         setOnlineRoom((prev) => ({
           ...prev,
-          status: 'error',
+          status:
+            prev.connected && prev.roomCode.length > 0
+              ? prev.status === 'playing'
+                ? 'playing'
+                : 'lobby'
+              : 'error',
           error: msg.message,
           errorCode: msg.code,
-          canRetry: Boolean(sessionRef.current || pendingActionRef.current),
+          canRetry: prev.connected && prev.roomCode.length > 0
+            ? false
+            : Boolean(sessionRef.current || pendingActionRef.current),
           connectionMessage: undefined,
         }));
         break;
@@ -406,9 +444,16 @@ export default function App() {
         },
       });
       if (action.kind === 'create') {
+        departedSessionRef.current = null;
         client.createRoom(action.name, selectedGameIdRef.current, action.requestId);
       } else if (action.roomCode) {
-        client.joinRoom(action.roomCode, action.name);
+        const upperCode = action.roomCode.trim().toUpperCase();
+        const prev = departedSessionRef.current;
+        if (prev && prev.roomCode === upperCode) {
+          client.joinRoom(upperCode, action.name, prev.clientId, prev.reconnectToken);
+        } else {
+          client.joinRoom(upperCode, action.name);
+        }
       }
     } catch {
       actionInFlightRef.current = false;
@@ -654,6 +699,12 @@ export default function App() {
 
   const handleLeaveRoom = () => {
     lastMatchIdRef.current = null;
+    pendingMatchResultRef.current = null;
+    // Keep departedSessionRef so rejoining the SAME room code restores grandTotal;
+    // creating a brand-new room or joining a different room clears it automatically.
+    if (sessionRef.current) {
+      departedSessionRef.current = sessionRef.current;
+    }
     sessionRef.current = null;
     pendingActionRef.current = null;
     disconnectStartedAtRef.current = null;
@@ -727,8 +778,12 @@ export default function App() {
   };
 
   const handleSelectGame = (gameId: GameId) => {
-    // Hard guard: Tug Masters requires 2 (1v1) or 4 (2v2) players — never open in 3P mode
-    if (gameId === 'tug_masters' && effectivePlayerCount === 3) {
+    if (onlineRoom.connected && onlineRoom.roomCode.length > 0) {
+      if (!isPlayerCountSupported(gameId, effectivePlayerCount)) {
+        return;
+      }
+    } else if (NO_3P_GAMES.has(gameId) && effectivePlayerCount === 3) {
+      // Offline mode guard preserved exactly as before
       return;
     }
     const safeVariant = sanitizeVariant(gameId, variant);
@@ -740,9 +795,28 @@ export default function App() {
     setRoute('lobby');
   };
 
+  const handleAddOnlineBot = (count = 1) => {
+    if (!onlineRoom.connected || !onlineRoom.isHost || onlineRoom.status !== 'lobby') return;
+    if (onlineRoom.players.length >= 4) return;
+    onlineClientRef.current?.addBot(count);
+  };
+
+  const handleRemoveOnlineBot = (clientId?: string) => {
+    if (!onlineRoom.connected || !onlineRoom.isHost || onlineRoom.status !== 'lobby') return;
+    onlineClientRef.current?.removeBot(clientId);
+  };
+
   const startMatch = (gameId: GameId = selectedGameId, nextVariant: BoardVariant = variant) => {
-    // Hard guard: never allow Tug Masters in 3P mode
-    if (gameId === 'tug_masters' && effectivePlayerCount === 3) {
+    const inOnlineSession = onlineRoom.connected && onlineRoom.roomCode.length > 0;
+    const matchActivePlayers: PlayerId[] =
+      inOnlineSession && onlineRoom.isHost && onlineRoom.players.length > 0
+        ? onlineRoom.players.map((p) => p.playerId)
+        : activePlayers;
+    if (inOnlineSession) {
+      if (!isPlayerCountSupported(gameId, matchActivePlayers.length)) {
+        return;
+      }
+    } else if (NO_3P_GAMES.has(gameId) && effectivePlayerCount === 3) {
       return;
     }
     // Hard guard: never allow Tic-Tac-Toe to start in 3P or 4P modes
@@ -750,23 +824,20 @@ export default function App() {
     const newSeed = Math.floor(Math.random() * 1_000_000);
     const matchId = `${onlineRoom.roomCode || 'local'}-${Date.now()}-${newSeed}`;
     lastMatchIdRef.current = matchId;
+    pendingMatchResultRef.current = null;
     remoteInputsRef.current = {
       0: EMPTY_INPUT(),
       1: EMPTY_INPUT(),
       2: EMPTY_INPUT(),
       3: EMPTY_INPUT(),
     };
-    const matchActivePlayers: PlayerId[] =
-      onlineRoom.connected && onlineRoom.isHost && onlineRoom.players.length > 0
-        ? onlineRoom.players.map((p) => p.playerId)
-        : activePlayers;
     setSelectedGameId(gameId);
     setVariant(safeVariant);
     setSeed(newSeed);
     setRemoteState(null);
     setRemoteCountdown(null);
     setOnlineVisible(false);
-    if (onlineRoom.connected && onlineRoom.isHost) {
+    if (inOnlineSession && onlineRoom.isHost) {
       setLockedActivePlayers(matchActivePlayers);
       setOnlineRoom((prev) => ({
         ...prev,
@@ -781,6 +852,18 @@ export default function App() {
   };
 
   const handleRoundComplete = useCallback((result: RoundResult) => {
+    const curRoom = onlineRoomRef.current;
+    if (curRoom.connected && curRoom.roomCode.length > 0) {
+      // Server-authoritative online grand total: Host reports exact matchId once; server broadcasts to all
+      if (curRoom.isHost && lastMatchIdRef.current) {
+        pendingMatchResultRef.current = {
+          matchId: lastMatchIdRef.current,
+          winnerIds: result.winnerIds,
+        };
+        onlineClientRef.current?.reportMatchResult(lastMatchIdRef.current, result.winnerIds);
+      }
+      return;
+    }
     setPlayers((prev) =>
       prev.map((slot) =>
         result.winnerIds.includes(slot.id)
@@ -791,15 +874,20 @@ export default function App() {
   }, []);
 
   const handleRandomGame = () => {
-    const eligible = GAMES.filter(
-      (g) => !(g.id === 'tug_masters' && effectivePlayerCount === 3)
+    const inOnlineSession = onlineRoom.connected && onlineRoom.roomCode.length > 0;
+    const eligible = GAMES.filter((g) =>
+      inOnlineSession
+        ? isPlayerCountSupported(g.id, effectivePlayerCount)
+        : !(NO_3P_GAMES.has(g.id) && effectivePlayerCount === 3)
     );
+    if (eligible.length === 0) return;
     const pick = eligible[Math.floor(Math.random() * eligible.length)];
     handleSelectGame(pick.id);
   };
 
   const handleExitGame = () => {
     lastMatchIdRef.current = null;
+    pendingMatchResultRef.current = null;
     setLockedActivePlayers(null);
     setRemoteState(null);
     setRemoteCountdown(null);
@@ -830,6 +918,8 @@ export default function App() {
               setPlayers((prev) => prev.map((s) => ({ ...s, tournamentScore: 0 })))
             }
             onRandomGame={handleRandomGame}
+            onAddBot={handleAddOnlineBot}
+            onRemoveBot={handleRemoveOnlineBot}
           />
         )}
 
@@ -848,6 +938,8 @@ export default function App() {
               }
             }}
             onToggleBot={handleToggleBot}
+            onAddBot={handleAddOnlineBot}
+            onRemoveBot={handleRemoveOnlineBot}
             onStart={() => startMatch(selectedGameId, variant)}
             onBack={() => setRoute('home')}
           />
@@ -887,6 +979,8 @@ export default function App() {
           onCancel={handleCancelConnect}
           onLeaveRoom={handleLeaveRoom}
           onPickGameFromRoom={() => setRoute('home')}
+          onAddBot={handleAddOnlineBot}
+          onRemoveBot={handleRemoveOnlineBot}
         />
       </SafeAreaView>
     </SafeAreaProvider>

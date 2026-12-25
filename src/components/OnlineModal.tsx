@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { OnlineRoomState } from '../types';
-import { detectDefaultServerUrl, isRemoteSecureUrl } from '../config/serverConfig';
+import { detectDefaultServerUrl } from '../config/serverConfig';
 import { getGameMeta } from '../games/registry';
 import { PLAYERS, THEME } from '../theme';
 import { ArcadeButton } from './ArcadeButton';
@@ -25,6 +25,8 @@ interface Props {
   onCancel?: () => void;
   onLeaveRoom: () => void;
   onPickGameFromRoom: () => void;
+  onAddBot?: (count?: number) => void;
+  onRemoveBot?: (clientId?: string) => void;
 }
 
 const DEFAULT_URL = detectDefaultServerUrl();
@@ -40,14 +42,14 @@ export function OnlineModal({
   onCancel,
   onLeaveRoom,
   onPickGameFromRoom,
+  onAddBot,
+  onRemoveBot,
 }: Props) {
-  const [serverUrl, setServerUrl] = useState(DEFAULT_URL);
   const [playerName, setPlayerName] = useState(defaultName);
   const [roomCodeInput, setRoomCodeInput] = useState('');
 
   const inLobby = room.connected && room.roomCode.length > 0;
   const isConnecting = room.status === 'connecting' || room.status === 'waking';
-  const isRemote = isRemoteSecureUrl(serverUrl);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -64,7 +66,7 @@ export function OnlineModal({
             />
           </View>
 
-          <ScrollView contentContainerStyle={{ gap: 12 }}>
+          <ScrollView style={{ width: '100%' }} contentContainerStyle={{ gap: 12, width: '100%' }}>
             {!inLobby && isConnecting ? (
               <View style={styles.loadingCard}>
                 <ActivityIndicator size="large" color="#2E86FF" />
@@ -97,9 +99,7 @@ export function OnlineModal({
             ) : !inLobby ? (
               <>
                 <Text style={styles.helper}>
-                  {isRemote
-                    ? 'Connected over the internet. If the free server was sleeping, the first connection may take 30–50 seconds to wake up.'
-                    : 'Local play: run `npm run server` on your PC and keep both devices on the same Wi-Fi using port 8787.'}
+                  Enter your name to create a new room or join a friend&apos;s room with their 4-letter code. Server can take up to 60 seconds to connect.
                 </Text>
 
                 <View>
@@ -109,19 +109,6 @@ export function OnlineModal({
                     onChangeText={setPlayerName}
                     placeholder="Player"
                     maxLength={14}
-                    style={styles.input}
-                    placeholderTextColor="#94A3B8"
-                  />
-                </View>
-
-                <View>
-                  <Text style={styles.label}>Room Server URL</Text>
-                  <TextInput
-                    value={serverUrl}
-                    onChangeText={setServerUrl}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    placeholder="wss://party-mini-games-cixf.onrender.com"
                     style={styles.input}
                     placeholderTextColor="#94A3B8"
                   />
@@ -139,7 +126,7 @@ export function OnlineModal({
                           label={room.errorCode === 'RECONNECT_TIMEOUT' ? 'RETRY RESUME' : 'RETRY'}
                           onPress={() =>
                             onRetry({
-                              serverUrl: serverUrl.trim(),
+                              serverUrl: DEFAULT_URL,
                               name: playerName.trim(),
                               roomCode: roomCodeInput.trim(),
                             })
@@ -156,7 +143,7 @@ export function OnlineModal({
 
                 <ArcadeButton
                   label="CREATE NEW ROOM"
-                  onPress={() => onCreateRoom(serverUrl.trim(), playerName.trim() || 'Host')}
+                  onPress={() => onCreateRoom(DEFAULT_URL, playerName.trim() || 'Host')}
                   color="#22C55E"
                   darkColor="#158C41"
                   textColor="#FFFFFF"
@@ -182,7 +169,7 @@ export function OnlineModal({
                     label="JOIN"
                     onPress={() =>
                       onJoinRoom(
-                        serverUrl.trim(),
+                        DEFAULT_URL,
                         roomCodeInput.trim(),
                         playerName.trim() || 'Guest'
                       )
@@ -191,7 +178,7 @@ export function OnlineModal({
                     darkColor="#195FC2"
                     textColor="#FFFFFF"
                     disabled={roomCodeInput.trim().length < 4 || isConnecting}
-                    style={{ minWidth: 100 }}
+                    style={styles.joinBtn}
                   />
                 </View>
               </>
@@ -219,18 +206,59 @@ export function OnlineModal({
                         </View>
                         <Text style={styles.memberName}>
                           {p.name}
-                          {p.clientId === room.selfClientId ? ' (You)' : ''}
-                          {p.connected === false ? ' · reconnecting' : ''}
+                          {!p.isBot && p.clientId === room.selfClientId ? ' (You)' : ''}
+                          {!p.isBot && p.connected === false ? ' · reconnecting' : ''}
                         </Text>
+                        <View style={styles.scorePill}>
+                          <Text style={styles.scorePillTxt}>★ {p.grandTotal ?? 0}</Text>
+                        </View>
+                        {p.isBot && (
+                          <View style={styles.botPill}>
+                            <Text style={styles.botTxt}>BOT</Text>
+                          </View>
+                        )}
                         {p.isHost && (
                           <View style={styles.hostPill}>
                             <Text style={styles.hostTxt}>HOST</Text>
                           </View>
                         )}
+                        {p.isBot && room.isHost && room.status === 'lobby' && (
+                          <ArcadeButton
+                            label="✕"
+                            onPress={() => onRemoveBot?.(p.clientId)}
+                            small
+                            color="#FFE3E4"
+                            darkColor="#DC2626"
+                            textColor="#991B1B"
+                            style={{ paddingHorizontal: 8, paddingVertical: 2 }}
+                          />
+                        )}
                       </View>
                     );
                   })}
                 </View>
+
+                {room.isHost && room.status === 'lobby' && (
+                  <View style={styles.botControlsRow}>
+                    {[1, 2, 3]
+                      .filter((n) => n <= 4 - room.players.length)
+                      .map((n) => (
+                        <ArcadeButton
+                          key={n}
+                          label={`+${n} BOT${n > 1 ? 'S' : ''}`}
+                          onPress={() => onAddBot?.(n)}
+                          color="#FFFFFF"
+                          darkColor="#CBD5E1"
+                          textColor="#158C41"
+                          small
+                          style={{ flex: 1 }}
+                        />
+                      ))}
+                    {room.players.length >= 4 && (
+                      <Text style={styles.waitTxt}>Room full (4/4)</Text>
+                    )}
+                  </View>
+                )}
 
                 {room.isHost ? (
                   <ArcadeButton
@@ -283,7 +311,7 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: '100%',
-    maxWidth: 420,
+    maxWidth: 440,
     maxHeight: '88%',
     backgroundColor: THEME.bg,
     borderRadius: 26,
@@ -316,6 +344,8 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
   },
   input: {
+    width: '100%',
+    minWidth: 0,
     backgroundColor: '#FFFFFF',
     borderWidth: 2.5,
     borderColor: THEME.border,
@@ -328,14 +358,25 @@ const styles = StyleSheet.create({
   },
   codeInput: {
     flex: 1,
+    flexBasis: 0,
+    flexShrink: 1,
+    width: undefined,
+    minWidth: 0,
     textAlign: 'center',
-    letterSpacing: 6,
+    letterSpacing: 4,
     fontSize: 20,
   },
   joinRow: {
+    width: '100%',
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
+    minWidth: 0,
+  },
+  joinBtn: {
+    flexShrink: 0,
+    minWidth: 96,
+    paddingHorizontal: 18,
   },
   dividerRow: {
     flexDirection: 'row',
@@ -432,6 +473,36 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '900',
     color: THEME.ink,
+  },
+  botPill: {
+    backgroundColor: '#E2E8F0',
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#475569',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  botTxt: {
+    fontSize: 10,
+    fontWeight: '900',
+    color: '#334155',
+  },
+  scorePill: {
+    backgroundColor: '#FFF3C4',
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#D97706',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  scorePillTxt: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: '#92400E',
+  },
+  botControlsRow: {
+    flexDirection: 'row',
+    gap: 8,
   },
   waitBox: {
     alignItems: 'center',

@@ -168,6 +168,103 @@ export function GameIconSvg({ id, size = 64 }: { id: GameId; size?: number }) {
           <SvgText x="32" y="36" fontSize="11" fontWeight="900" fill="#FFFFFF" textAnchor="middle">?</SvgText>
         </G>
       )}
+      {id === 'penalty_panic' && (
+        <G>
+          <Rect x="6" y="12" width="52" height="40" rx="10" fill="#ECFDF5" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Rect x="12" y="18" width="40" height="24" rx="4" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Line x1="25" y1="18" x2="25" y2="42" stroke="#CBD5E1" strokeWidth="1.6" />
+          <Line x1="39" y1="18" x2="39" y2="42" stroke="#CBD5E1" strokeWidth="1.6" />
+          <Line x1="12" y1="30" x2="52" y2="30" stroke="#CBD5E1" strokeWidth="1.6" />
+          <Circle cx="44" cy="24" r="6" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="2.2" />
+          <Circle cx="44" cy="24" r="2.2" fill="#1E2A3A" />
+          <Path d="M18 46 Q31 34 39 27" fill="none" stroke="#10B981" strokeWidth="3" strokeLinecap="round" strokeDasharray="4 3" />
+        </G>
+      )}
+      {id === 'mini_football' && (
+        <G>
+          <Rect x="6" y="10" width="52" height="44" rx="12" fill="#22C55E" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Line x1="32" y1="10" x2="32" y2="54" stroke="#FFFFFF" strokeWidth="2" opacity="0.85" />
+          <Circle cx="32" cy="32" r="9" fill="none" stroke="#FFFFFF" strokeWidth="2" opacity="0.85" />
+          <Rect x="6" y="22" width="6" height="20" fill="none" stroke="#FFFFFF" strokeWidth="2" />
+          <Rect x="52" y="22" width="6" height="20" fill="none" stroke="#FFFFFF" strokeWidth="2" />
+          <Circle cx="32" cy="32" r="7" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="2.2" />
+          <Circle cx="32" cy="32" r="2.6" fill="#1E2A3A" />
+        </G>
+      )}
+      {id === 'mini_cricket' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#EFF6FF" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Line x1="22" y1="48" x2="22" y2="20" stroke="#92400E" strokeWidth="3.5" strokeLinecap="round" />
+          <Line x1="30" y1="48" x2="30" y2="20" stroke="#92400E" strokeWidth="3.5" strokeLinecap="round" />
+          <Line x1="38" y1="48" x2="38" y2="20" stroke="#92400E" strokeWidth="3.5" strokeLinecap="round" />
+          <Line x1="20" y1="19" x2="40" y2="19" stroke="#F59E0B" strokeWidth="3.5" strokeLinecap="round" />
+          <Circle cx="46" cy="40" r="6" fill="#DC2626" stroke="#1E2A3A" strokeWidth="2" />
+          <Line x1="16" y1="46" x2="40" y2="26" stroke="#D97706" strokeWidth="5.5" strokeLinecap="round" opacity="0.25" />
+        </G>
+      )}
+      {id === 'bullseye_battle' && (
+        <G>
+          <Circle cx="32" cy="32" r="24" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Circle cx="32" cy="32" r="18" fill="#EF4444" stroke="#1E2A3A" strokeWidth="1.5" />
+          <Circle cx="32" cy="32" r="12" fill="#FFFFFF" />
+          <Circle cx="32" cy="32" r="6.5" fill="#FFBE0B" stroke="#1E2A3A" strokeWidth="1.5" />
+          <Line x1="52" y1="12" x2="34" y2="30" stroke="#1E2A3A" strokeWidth="3.5" strokeLinecap="round" />
+          <Circle cx="32" cy="32" r="2.2" fill="#1E2A3A" />
+        </G>
+      )}
+      {id === 'diamond_heist' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#0F172A" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Path d="M32 15 L48 28 L32 49 L16 28 Z" fill="#22D3EE" stroke="#FFFFFF" strokeWidth="2.4" />
+          <Path d="M16 28 L48 28" stroke="#FFFFFF" strokeWidth="1.8" opacity="0.8" />
+          <Path d="M24 15 L32 49 L40 15" fill="none" stroke="#FFFFFF" strokeWidth="1.5" opacity="0.6" />
+        </G>
+      )}
+      {id === 'cops_vs_robbers' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#0F172A" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Path d="M18 38 L46 14 L52 38 Z" fill="#FEF08A" opacity="0.65" />
+          <Circle cx="18" cy="38" r="7" fill="#2E86FF" stroke="#FFFFFF" strokeWidth="2" />
+          <Circle cx="44" cy="27" r="6" fill="#FF5A5F" stroke="#1E2A3A" strokeWidth="2" />
+        </G>
+      )}
+      {id === 'mini_golf' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#65A30D" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Circle cx="36" cy="40" r="6.5" fill="#1E2A3A" />
+          <Line x1="36" y1="40" x2="36" y2="14" stroke="#FFFFFF" strokeWidth="2.5" strokeLinecap="round" />
+          <Path d="M36 14 L50 20 L36 26 Z" fill="#FF5A5F" stroke="#1E2A3A" strokeWidth="1.8" />
+          <Circle cx="18" cy="42" r="5" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="2" />
+        </G>
+      )}
+      {id === 'tower_trouble' && (
+        <G>
+          <Rect x="6" y="6" width="52" height="52" rx="12" fill="#FFFBEB" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Rect x="12" y="44" width="40" height="8" rx="3" fill="#475569" stroke="#1E2A3A" strokeWidth="2" />
+          <Rect x="18" y="34" width="28" height="9" rx="2.5" fill="#FF5A5F" stroke="#1E2A3A" strokeWidth="2" />
+          <Rect x="22" y="24" width="24" height="9" rx="2.5" fill="#2E86FF" stroke="#1E2A3A" strokeWidth="2" />
+          <Rect x="20" y="14" width="22" height="9" rx="2.5" fill="#FFBE0B" stroke="#1E2A3A" strokeWidth="2" />
+        </G>
+      )}
+      {id === 'spin_clash' && (
+        <G>
+          <Circle cx="32" cy="32" r="24" fill="#EDE9FE" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Circle cx="32" cy="32" r="18" fill="none" stroke="#7C3AED" strokeWidth="2" strokeDasharray="5 4" />
+          <Circle cx="32" cy="32" r="11" fill="#FF5A5F" stroke="#1E2A3A" strokeWidth="2.2" />
+          <Path d="M22 32 L42 32 M32 22 L32 42" stroke="#FFFFFF" strokeWidth="2.4" strokeLinecap="round" />
+          <Circle cx="32" cy="32" r="3.5" fill="#FFBE0B" stroke="#1E2A3A" strokeWidth="1.5" />
+        </G>
+      )}
+      {id === 'target_frenzy' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#FFF1F2" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Circle cx="24" cy="34" r="13" fill="#EF4444" stroke="#1E2A3A" strokeWidth="2" />
+          <Circle cx="24" cy="34" r="7" fill="#FFFFFF" />
+          <Circle cx="24" cy="34" r="3" fill="#EF4444" />
+          <Circle cx="44" cy="21" r="8" fill="#FFBE0B" stroke="#1E2A3A" strokeWidth="2" />
+          <SvgText x="44" y="25" fontSize="10" fontWeight="900" fill="#1E2A3A" textAnchor="middle">★</SvgText>
+        </G>
+      )}
     </Svg>
   );
 }

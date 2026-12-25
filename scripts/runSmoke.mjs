@@ -38,6 +38,16 @@ execFileSync(
     'src/games/tugMasters.ts',
     'src/games/laserLab.ts',
     'src/games/invisiblePath.ts',
+    'src/games/penaltyPanic.ts',
+    'src/games/miniFootball.ts',
+    'src/games/miniCricket.ts',
+    'src/games/bullseyeBattle.ts',
+    'src/games/diamondHeist.ts',
+    'src/games/copsVsRobbers.ts',
+    'src/games/miniGolf.ts',
+    'src/games/towerTrouble.ts',
+    'src/games/spinClash.ts',
+    'src/games/targetFrenzy.ts',
     'src/games/registry.ts',
   ],
   { stdio: 'inherit' }
@@ -90,7 +100,15 @@ try {
   for (const g of GAMES) {
     for (const count of [2, 3, 4]) {
       // Tug Masters strictly supports 2P (1v1) and 4P (2v2); 3P is disabled
-      if (g.id === 'tug_masters' && count === 3) continue;
+      if (
+        (g.id === 'tug_masters' ||
+          g.id === 'penalty_panic' ||
+          g.id === 'mini_football' ||
+          g.id === 'mini_cricket' ||
+          g.id === 'cops_vs_robbers') &&
+        count === 3
+      )
+        continue;
       const players = Array.from({ length: count }, (_, i) => i);
       if (g.id === 'classic_board') {
         runSim(g.id, players, 'tictactoe');

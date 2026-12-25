@@ -140,9 +140,9 @@ export function PlayerControlPad({
           </View>
           <ActionButton
             label={actionLabel}
-            color={THEME.gold}
-            dark={THEME.goldDark}
-            textColor={THEME.ink}
+            color={pal.main}
+            dark={pal.dark}
+            textColor={pal.text}
             size={actionSize}
             onChange={(p) => onActionChange(playerId, p)}
           />

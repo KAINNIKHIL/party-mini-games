@@ -14,6 +14,16 @@ import { territoryRushEngine } from './territoryRush';
 import { tugMastersEngine } from './tugMasters';
 import { laserLabEngine } from './laserLab';
 import { invisiblePathEngine } from './invisiblePath';
+import { penaltyPanicEngine } from './penaltyPanic';
+import { miniFootballEngine } from './miniFootball';
+import { miniCricketEngine } from './miniCricket';
+import { bullseyeBattleEngine } from './bullseyeBattle';
+import { diamondHeistEngine } from './diamondHeist';
+import { copsVsRobbersEngine } from './copsVsRobbers';
+import { miniGolfEngine } from './miniGolf';
+import { towerTroubleEngine } from './towerTrouble';
+import { spinClashEngine } from './spinClash';
+import { targetFrenzyEngine } from './targetFrenzy';
 
 export const GAMES: GameMeta[] = [
   {
@@ -141,8 +151,8 @@ export const GAMES: GameMeta[] = [
     id: 'maze_escape',
     title: 'Maze Escape Race',
     shortTitle: 'Maze',
-    tagline: 'Collect 3 keys & reach center',
-    instructions: 'Touch anywhere to race through the maze! Grab 3 golden keys to unlock the center Exit portal. First to escape wins!',
+    tagline: '3 keys & escape · First to 3 pts',
+    instructions: 'Touch anywhere to race through the maze! Grab 3 golden keys to unlock the center Exit portal. Each escape scores 1 point — first to 3 points wins!',
     color: '#0EA5E9',
     darkColor: '#0369A1',
     bgTint: '#E0F2FE',
@@ -197,6 +207,126 @@ export const GAMES: GameMeta[] = [
     controls: 'board_tap',
     minPlayers: 2,
   },
+  {
+    id: 'penalty_panic',
+    title: 'Penalty Panic',
+    shortTitle: 'Penalty',
+    tagline: 'First to 10 pts · 2P or 4P',
+    instructions: 'Keeper secretly taps a goal zone to dive, then Striker picks where to shoot! Equal turns for everyone. First to 10 points wins! Supports 2P and 4P only.',
+    color: '#10B981',
+    darkColor: '#047857',
+    bgTint: '#ECFDF5',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
+  {
+    id: 'mini_football',
+    title: 'Mini Football',
+    shortTitle: 'Football',
+    tagline: '1v1 (2P) or 2v2 (4P) · First to 5',
+    instructions: 'Touch anywhere to dribble smoothly with the ball! Tap SHOOT while carrying to blast it where you face. First team to 5 goals (or highest at 75s) wins. Supports 2P and 4P only.',
+    color: '#16A34A',
+    darkColor: '#15803D',
+    bgTint: '#F0FDF4',
+    controls: 'turn_dash',
+    minPlayers: 2,
+  },
+  {
+    id: 'mini_cricket',
+    title: 'Mini Cricket Clash',
+    shortTitle: 'Cricket',
+    tagline: '2-over arcade cricket · 2P or 4P',
+    instructions: 'Toss decides batting & bowling! Bowler picks line & bowls; batsman taps SWING with timing for 0–6 runs. Highest score after both innings wins. Supports 2P and 4P only.',
+    color: '#2563EB',
+    darkColor: '#1D4ED8',
+    bgTint: '#EFF6FF',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
+  {
+    id: 'bullseye_battle',
+    title: 'Bullseye Battle',
+    shortTitle: 'Archery',
+    tagline: 'Wind archery · 3 rounds',
+    instructions: 'Use the joystick to aim in any direction, then tap SHOOT! Wind shifts every turn (Calm, Light, Cross, Strong, Updraft, Downdraft, Gusty, Swirling, Changing). Highest total score wins!',
+    color: '#DC2626',
+    darkColor: '#991B1B',
+    bgTint: '#FEF2F2',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
+  {
+    id: 'diamond_heist',
+    title: 'Diamond Heist',
+    shortTitle: 'Heist',
+    tagline: 'Steal & bank diamonds!',
+    instructions: 'Grab Normal (1), Rare (3) & Golden (5) treasures and return to your vault to bank safely! Bump rivals to drop their loot. Most banked when time runs out wins!',
+    color: '#0891B2',
+    darkColor: '#0E7490',
+    bgTint: '#ECFEFF',
+    controls: 'turn_dash',
+    minPlayers: 2,
+  },
+  {
+    id: 'cops_vs_robbers',
+    title: 'Cops vs Robbers',
+    shortTitle: 'Cops',
+    tagline: 'Flashlight chase · First to 5 pts',
+    instructions: 'Robbers (100% speed) steal 3 loot bags & escape! Cops (80%) slow robbers to 65% inside their flashlight cone. Roles swap every round — first to 5 points wins! Supports 2P and 4P only.',
+    color: '#1D4ED8',
+    darkColor: '#1E3A8A',
+    bgTint: '#EFF6FF',
+    controls: 'move_only',
+    minPlayers: 2,
+  },
+  {
+    id: 'mini_golf',
+    title: 'Mini Golf Mayhem',
+    shortTitle: 'Golf',
+    tagline: '3-hole obstacle mini golf',
+    instructions: 'Drag anywhere on the green to aim & pull back for power, then release to putt! Dodge windmills, water, sand & moving platforms. Lowest total strokes wins!',
+    color: '#65A30D',
+    darkColor: '#3F6212',
+    bgTint: '#F7FEE7',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
+  {
+    id: 'tower_trouble',
+    title: 'Tower Trouble',
+    shortTitle: 'Tower',
+    tagline: 'Balance blocks · First to 3 wins',
+    instructions: 'Drag horizontally to aim your block and release to drop! Uneven weight tips the tower — whoever topples it loses the round. First to 3 round wins takes the match!',
+    color: '#D97706',
+    darkColor: '#92400E',
+    bgTint: '#FFFBEB',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
+  {
+    id: 'spin_clash',
+    title: 'Spin Clash',
+    shortTitle: 'Spin',
+    tagline: 'Ring-out tops · First to 3 wins',
+    instructions: 'Steer your spinning top with the joystick and knock rivals outside the circular ring! Last top standing wins the round — first to 3 wins!',
+    color: '#7C3AED',
+    darkColor: '#4C1D95',
+    bgTint: '#F5F3FF',
+    controls: 'move_only',
+    minPlayers: 2,
+  },
+  {
+    id: 'target_frenzy',
+    title: 'Target Frenzy',
+    shortTitle: 'Targets',
+    tagline: '12 shots · Hit moving targets',
+    instructions: 'Use the bottom joystick to aim and tap SHOOT! Slow (+10), Zigzag (+20), Fast (+25) & golden Bonus (+50) targets. Highest total score wins!',
+    color: '#E11D48',
+    darkColor: '#9F1239',
+    bgTint: '#FFF1F2',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
 ];
 
 export const GAME_ENGINES: Record<GameId, GameEngine<any>> = {
@@ -215,6 +345,16 @@ export const GAME_ENGINES: Record<GameId, GameEngine<any>> = {
   tug_masters: tugMastersEngine,
   laser_lab: laserLabEngine,
   invisible_path: invisiblePathEngine,
+  penalty_panic: penaltyPanicEngine,
+  mini_football: miniFootballEngine,
+  mini_cricket: miniCricketEngine,
+  bullseye_battle: bullseyeBattleEngine,
+  diamond_heist: diamondHeistEngine,
+  cops_vs_robbers: copsVsRobbersEngine,
+  mini_golf: miniGolfEngine,
+  tower_trouble: towerTroubleEngine,
+  spin_clash: spinClashEngine,
+  target_frenzy: targetFrenzyEngine,
 };
 
 export function getGameMeta(id: GameId): GameMeta {
