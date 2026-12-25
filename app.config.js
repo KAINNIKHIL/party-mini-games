@@ -7,12 +7,16 @@ const GOOGLE_TEST_IOS_APP_ID = 'ca-app-pub-3940256099942544~1458002511';
  * defaulting to Google's official test App IDs during development.
  */
 module.exports = ({ config }) => {
+  // Always keep Google test App IDs during development profile builds
+  const isDevProfile = process.env.EAS_BUILD_PROFILE === 'development';
   const androidAppId =
-    (process.env.ADMOB_ANDROID_APP_ID && process.env.ADMOB_ANDROID_APP_ID.trim()) ||
-    GOOGLE_TEST_ANDROID_APP_ID;
+    !isDevProfile && process.env.ADMOB_ANDROID_APP_ID && process.env.ADMOB_ANDROID_APP_ID.trim()
+      ? process.env.ADMOB_ANDROID_APP_ID.trim()
+      : GOOGLE_TEST_ANDROID_APP_ID;
   const iosAppId =
-    (process.env.ADMOB_IOS_APP_ID && process.env.ADMOB_IOS_APP_ID.trim()) ||
-    GOOGLE_TEST_IOS_APP_ID;
+    !isDevProfile && process.env.ADMOB_IOS_APP_ID && process.env.ADMOB_IOS_APP_ID.trim()
+      ? process.env.ADMOB_IOS_APP_ID.trim()
+      : GOOGLE_TEST_IOS_APP_ID;
 
   const existingPlugins = Array.isArray(config.plugins) ? config.plugins : [];
   const filteredPlugins = existingPlugins.filter((p) => {

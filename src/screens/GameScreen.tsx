@@ -24,6 +24,9 @@ import { PlayerControlPad } from '../components/CornerControls';
 import { FullScreenControlsOverlay } from '../components/FullScreenControlsOverlay';
 import { ScorePodium } from '../components/ScorePodium';
 import { ArcadeButton } from '../components/ArcadeButton';
+import { HomeBannerAd } from '../components/HomeBannerAd';
+import { areAdsEnabled } from '../config/adsConfig';
+import { preloadOnlineInterstitial } from '../services/interstitialAd';
 import { errorHaptic, playCueTone, successHaptic, tapHaptic } from '../components/SoundFeedback';
 import { SEQUENCE_PADS } from '../games/sequenceMaster';
 import { sanitizeInvisiblePathForViewer } from '../games/invisiblePath';
@@ -153,6 +156,13 @@ export function GameScreen({
     },
     [onRoundComplete]
   );
+
+  // Preload interstitial strictly for online matches (shown only AFTER completion on exit)
+  useEffect(() => {
+    if (inOnline) {
+      preloadOnlineInterstitial();
+    }
+  }, [inOnline, seed]);
 
   // Reset cleanly ONLY when game/variant/seed/player-slot-ids actually change
   useEffect(() => {
@@ -660,9 +670,10 @@ export function GameScreen({
   const usesFullScreenControls =
     game.controls !== 'board_tap' && game.controls !== 'single_tap';
 
+  const topAdReserve = inOnline && areAdsEnabled() ? 56 : 0;
   const arenaSize = usesFullScreenControls
-    ? Math.max(240, Math.min(width - 28, height - 110, 460))
-    : Math.max(230, Math.min(width - 28, height - (humanPlayers.length > 2 ? 320 : 250), 420));
+    ? Math.max(220, Math.min(width - 28, height - 110 - topAdReserve, 460))
+    : Math.max(210, Math.min(width - 28, height - (humanPlayers.length > 2 ? 320 : 250) - topAdReserve, 420));
 
   // Split human pads for single_tap (Reaction Tap): top (P2/P3) vs bottom (P1/P4)
   const topPads = inOnline
@@ -757,6 +768,9 @@ export function GameScreen({
 
   return (
     <View style={styles.root}>
+      {/* Fixed top adaptive banner strictly in Online Gameplay (outside HUD & controls) */}
+      {inOnline && <HomeBannerAd position="top" />}
+
       {/* Compact HUD Bar (kept strictly above the input surface so Pause never activates joystick) */}
       <View style={[styles.hudBar, { zIndex: 20 }]}>
         <ArcadeButton

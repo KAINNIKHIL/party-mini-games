@@ -31,7 +31,11 @@ type AdStatus = 'loading' | 'loaded' | 'failed';
 
 const RETRY_COOLDOWN_MS = 60_000;
 
-function HomeBannerAdInner() {
+export interface HomeBannerAdProps {
+  position?: 'top' | 'bottom';
+}
+
+function HomeBannerAdInner({ position = 'bottom' }: HomeBannerAdProps) {
   const [sdkReady, setSdkReady] = useState(false);
   const [status, setStatus] = useState<AdStatus>('loading');
   const [attemptKey, setAttemptKey] = useState(0);
@@ -79,7 +83,11 @@ function HomeBannerAdInner() {
       pointerEvents={isVisible ? 'auto' : 'none'}
       style={[
         styles.slot,
-        isVisible ? styles.slotVisible : styles.slotCollapsed,
+        isVisible
+          ? position === 'top'
+            ? styles.slotVisibleTop
+            : styles.slotVisibleBottom
+          : styles.slotCollapsed,
       ]}
     >
       {status !== 'failed' && (
@@ -99,18 +107,18 @@ function HomeBannerAdInner() {
 }
 
 /**
- * Dedicated, non-overlapping bottom banner ad slot for HomeScreen (native).
+ * Dedicated, non-overlapping adaptive banner ad slot (native Android only).
  *
  * - Android anchored adaptive banner (test IDs forced in __DEV__).
- * - Never renders on Web, iOS, Expo Go, LobbyScreen, or GameScreen.
+ * - Never renders on Web, iOS, Expo Go, offline lobby, or offline gameplay.
  * - Starts collapsed and collapses completely on error/unavailability (zero blank space).
  * - Protected by an error boundary so SDK faults never crash the app.
  */
-export function HomeBannerAd() {
+export function HomeBannerAd({ position = 'bottom' }: HomeBannerAdProps = {}) {
   if (!areAdsEnabled()) return null;
   return (
     <BannerErrorBoundary>
-      <HomeBannerAdInner />
+      <HomeBannerAdInner position={position} />
     </BannerErrorBoundary>
   );
 }
@@ -121,9 +129,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  slotVisible: {
+  slotVisibleBottom: {
     borderTopWidth: 1,
     borderTopColor: 'rgba(30,42,58,0.1)',
+    backgroundColor: '#FFFFFF',
+  },
+  slotVisibleTop: {
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(30,42,58,0.1)',
     backgroundColor: '#FFFFFF',
   },
   slotCollapsed: {

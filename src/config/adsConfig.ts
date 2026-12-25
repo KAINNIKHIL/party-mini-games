@@ -6,6 +6,7 @@ import { Platform } from 'react-native';
  */
 export const GOOGLE_TEST_ANDROID_APP_ID = 'ca-app-pub-3940256099942544~3347511713';
 export const GOOGLE_TEST_ANDROID_BANNER_UNIT_ID = 'ca-app-pub-3940256099942544/9214589741';
+export const GOOGLE_TEST_ANDROID_INTERSTITIAL_UNIT_ID = 'ca-app-pub-3940256099942544/1033173712';
 
 /**
  * Master switch. Defaults to enabled on Android dev/prod builds unless
@@ -19,8 +20,12 @@ export function areAdsEnabled(): boolean {
   return Platform.OS === 'android';
 }
 
+function isDevRuntime(): boolean {
+  return typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production';
+}
+
 /**
- * Returns the HomeScreen adaptive banner unit ID.
+ * Returns the adaptive banner ad unit ID (Home, Online Lobby, Online Gameplay).
  *
  * SAFETY GUARANTEE:
  * - In development (__DEV__ === true), ALWAYS returns Google's official test unit ID,
@@ -29,10 +34,25 @@ export function areAdsEnabled(): boolean {
  *   falls back to the test unit ID so accidental unconfigured builds never crash.
  */
 export function getHomeBannerAdUnitId(): string {
-  const isDev = typeof __DEV__ !== 'undefined' ? __DEV__ : process.env.NODE_ENV !== 'production';
-  if (isDev) {
+  if (isDevRuntime()) {
     return GOOGLE_TEST_ANDROID_BANNER_UNIT_ID;
   }
   const prodId = process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID?.trim();
   return prodId && prodId.length > 0 ? prodId : GOOGLE_TEST_ANDROID_BANNER_UNIT_ID;
+}
+
+/**
+ * Returns the post-match online interstitial ad unit ID.
+ *
+ * SAFETY GUARANTEE:
+ * - In development (__DEV__ === true), ALWAYS returns Google's official test unit ID.
+ * - Outside __DEV__, uses EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID if configured;
+ *   otherwise falls back safely to the test unit ID.
+ */
+export function getInterstitialAdUnitId(): string {
+  if (isDevRuntime()) {
+    return GOOGLE_TEST_ANDROID_INTERSTITIAL_UNIT_ID;
+  }
+  const prodId = process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID?.trim();
+  return prodId && prodId.length > 0 ? prodId : GOOGLE_TEST_ANDROID_INTERSTITIAL_UNIT_ID;
 }

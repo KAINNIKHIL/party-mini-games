@@ -3,6 +3,10 @@
  * Metro resolves HomeBannerAd.native.tsx on Android/iOS and HomeBannerAd.web.tsx on Web.
  * Never imports or requires react-native-google-mobile-ads directly.
  */
-export function HomeBannerAd() {
+export interface HomeBannerAdProps {
+  position?: 'top' | 'bottom';
+}
+
+export function HomeBannerAd(_props: HomeBannerAdProps = {}) {
   return null;
 }

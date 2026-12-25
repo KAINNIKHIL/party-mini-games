@@ -9,6 +9,7 @@ import {
 import { PLAYERS, THEME } from '../theme';
 import { GameIconSvg } from '../components/GameIconSvg';
 import { ArcadeButton } from '../components/ArcadeButton';
+import { HomeBannerAd } from '../components/HomeBannerAd';
 import { tapHaptic } from '../components/SoundFeedback';
 
 interface Props {
@@ -65,11 +66,12 @@ export function LobbyScreen({
   const botsAllowed = supportsOnlineBots(game.id);
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={styles.content}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.screen}>
+      <ScrollView
+        style={styles.root}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
       <View style={styles.topRow}>
         <ArcadeButton
           label="← HUB"
@@ -248,11 +250,17 @@ export function LobbyScreen({
           textStyle={{ fontSize: countInvalid && inOnline ? 14 : 20 }}
         />
       </View>
-    </ScrollView>
+      </ScrollView>
+      {inOnline && <HomeBannerAd position="bottom" />}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: THEME.bg,
+  },
   root: {
     flex: 1,
     backgroundColor: THEME.bg,

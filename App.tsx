@@ -30,6 +30,7 @@ import {
   resolveRetryPlan,
 } from './src/net/sessionState';
 import { initAdMobOnce } from './src/services/adMobInit';
+import { showOnlineMatchInterstitial } from './src/services/interstitialAd';
 
 const NO_3P_GAMES: ReadonlySet<GameId> = new Set([
   'tug_masters',
@@ -80,6 +81,8 @@ export default function App() {
   const sessionRef = useRef<ActiveSession | null>(null);
   /** Preserves previous credentials for same-room rejoin score recovery after grace expiry. */
   const departedSessionRef = useRef<ActiveSession | null>(null);
+  /** Tracks whether the current online match actually finished (for post-match interstitial only). */
+  const completedOnlineMatchRef = useRef(false);
   /** Tracks pending match result on Host so a flaky drop right at game-over retries cleanly (server dedupes). */
   const pendingMatchResultRef = useRef<{ matchId: string; winnerIds: PlayerId[] } | null>(null);
   /** Single in-flight / retryable create-or-join action lock. */
@@ -825,6 +828,7 @@ export default function App() {
     const matchId = `${onlineRoom.roomCode || 'local'}-${Date.now()}-${newSeed}`;
     lastMatchIdRef.current = matchId;
     pendingMatchResultRef.current = null;
+    completedOnlineMatchRef.current = false;
     remoteInputsRef.current = {
       0: EMPTY_INPUT(),
       1: EMPTY_INPUT(),
@@ -854,6 +858,7 @@ export default function App() {
   const handleRoundComplete = useCallback((result: RoundResult) => {
     const curRoom = onlineRoomRef.current;
     if (curRoom.connected && curRoom.roomCode.length > 0) {
+      completedOnlineMatchRef.current = true;
       // Server-authoritative online grand total: Host reports exact matchId once; server broadcasts to all
       if (curRoom.isHost && lastMatchIdRef.current) {
         pendingMatchResultRef.current = {
@@ -886,6 +891,11 @@ export default function App() {
   };
 
   const handleExitGame = () => {
+    const shouldShowInterstitial =
+      completedOnlineMatchRef.current &&
+      onlineRoom.connected &&
+      onlineRoom.roomCode.length > 0;
+    completedOnlineMatchRef.current = false;
     lastMatchIdRef.current = null;
     pendingMatchResultRef.current = null;
     setLockedActivePlayers(null);
@@ -897,6 +907,10 @@ export default function App() {
       setOnlineRoom((prev) => ({ ...prev, status: 'lobby' }));
     }
     setRoute('home');
+    if (shouldShowInterstitial) {
+      // Strictly non-blocking & only after a completed online match (never during play or offline)
+      void showOnlineMatchInterstitial();
+    }
   };
 
   const selectedGame = getGameMeta(selectedGameId);
