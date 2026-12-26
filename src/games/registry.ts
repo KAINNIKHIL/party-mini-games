@@ -24,6 +24,8 @@ import { miniGolfEngine } from './miniGolf';
 import { towerTroubleEngine } from './towerTrouble';
 import { spinClashEngine } from './spinClash';
 import { targetFrenzyEngine } from './targetFrenzy';
+import { stonePaperScissorsEngine } from './stonePaperScissors';
+import { flappyChallengeEngine } from './flappyChallenge';
 
 export const GAMES: GameMeta[] = [
   {
@@ -327,6 +329,30 @@ export const GAMES: GameMeta[] = [
     controls: 'board_tap',
     minPlayers: 2,
   },
+  {
+    id: 'stone_paper_scissors',
+    title: 'Stone Paper Scissors',
+    shortTitle: 'SPS',
+    tagline: 'Best of 5 · Secret picks!',
+    instructions: 'Everyone secretly locks Stone, Paper, or Scissors — then all choices reveal together! Best of 5 rounds (first to 3 wins). Ties replay cleanly!',
+    color: '#F97316',
+    darkColor: '#C2410C',
+    bgTint: '#FFF7ED',
+    controls: 'board_tap',
+    minPlayers: 2,
+  },
+  {
+    id: 'flappy_challenge',
+    title: 'Flappy Challenge',
+    shortTitle: 'Flappy',
+    tagline: 'Last bird standing wins!',
+    instructions: 'Tap your button to flap through synchronized pipes! Every player has their own bird — hit a pipe, ceiling, or ground and you are out. Last bird alive wins!',
+    color: '#0EA5E9',
+    darkColor: '#0369A1',
+    bgTint: '#E0F2FE',
+    controls: 'single_tap',
+    minPlayers: 2,
+  },
 ];
 
 export const GAME_ENGINES: Record<GameId, GameEngine<any>> = {
@@ -355,6 +381,8 @@ export const GAME_ENGINES: Record<GameId, GameEngine<any>> = {
   tower_trouble: towerTroubleEngine,
   spin_clash: spinClashEngine,
   target_frenzy: targetFrenzyEngine,
+  stone_paper_scissors: stonePaperScissorsEngine,
+  flappy_challenge: flappyChallengeEngine,
 };
 
 export function getGameMeta(id: GameId): GameMeta {

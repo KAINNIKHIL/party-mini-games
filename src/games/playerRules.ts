@@ -34,6 +34,8 @@ export const GAME_SUPPORTED_PLAYERS: Record<GameId, readonly number[]> = {
   tower_trouble: TWO_TO_FOUR,
   spin_clash: TWO_TO_FOUR,
   target_frenzy: TWO_TO_FOUR,
+  stone_paper_scissors: TWO_TO_FOUR,
+  flappy_challenge: TWO_TO_FOUR,
 };
 
 /**
@@ -66,6 +68,8 @@ export const GAME_BOT_SUPPORT: Record<GameId, boolean> = {
   tower_trouble: true,
   spin_clash: true,
   target_frenzy: true,
+  stone_paper_scissors: true,
+  flappy_challenge: true,
 };
 
 export function getSupportedPlayerCounts(gameId: GameId): readonly number[] {

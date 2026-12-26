@@ -265,6 +265,28 @@ export function GameIconSvg({ id, size = 64 }: { id: GameId; size?: number }) {
           <SvgText x="44" y="25" fontSize="10" fontWeight="900" fill="#1E2A3A" textAnchor="middle">★</SvgText>
         </G>
       )}
+      {id === 'stone_paper_scissors' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#FFF7ED" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Circle cx="20" cy="34" r="9.5" fill="#94A3B8" stroke="#1E2A3A" strokeWidth="2.2" />
+          <Rect x="27" y="16" width="15" height="20" rx="3" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="2.2" />
+          <Line x1="39" y1="36" x2="50" y2="25" stroke="#EF4444" strokeWidth="3" strokeLinecap="round" />
+          <Line x1="39" y1="25" x2="50" y2="36" stroke="#EF4444" strokeWidth="3" strokeLinecap="round" />
+          <Circle cx="40" cy="40" r="3.5" fill="#2E86FF" stroke="#1E2A3A" strokeWidth="1.5" />
+          <Circle cx="48" cy="40" r="3.5" fill="#2E86FF" stroke="#1E2A3A" strokeWidth="1.5" />
+        </G>
+      )}
+      {id === 'flappy_challenge' && (
+        <G>
+          <Rect x="6" y="8" width="52" height="48" rx="12" fill="#7DD3FC" stroke="#1E2A3A" strokeWidth="2.5" />
+          <Rect x="38" y="8" width="12" height="16" fill="#22C55E" stroke="#1E2A3A" strokeWidth="2" />
+          <Rect x="38" y="40" width="12" height="16" fill="#22C55E" stroke="#1E2A3A" strokeWidth="2" />
+          <Circle cx="23" cy="32" r="9" fill="#FF5A5F" stroke="#1E2A3A" strokeWidth="2.2" />
+          <Circle cx="27" cy="29" r="2.6" fill="#FFFFFF" />
+          <Circle cx="28" cy="29" r="1.2" fill="#1E2A3A" />
+          <Path d="M31 32 L36 34 L31 36 Z" fill="#FFBE0B" stroke="#1E2A3A" strokeWidth="1.2" />
+        </G>
+      )}
     </Svg>
   );
 }

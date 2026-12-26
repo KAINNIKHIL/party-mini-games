@@ -25,7 +25,9 @@ export type GameId =
   | 'mini_golf'
   | 'tower_trouble'
   | 'spin_clash'
-  | 'target_frenzy';
+  | 'target_frenzy'
+  | 'stone_paper_scissors'
+  | 'flappy_challenge';
 
 export type BoardVariant = 'tictactoe' | 'memory';
 

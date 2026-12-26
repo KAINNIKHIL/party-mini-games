@@ -54,6 +54,8 @@ try {
       'src/games/towerTrouble.ts',
       'src/games/spinClash.ts',
       'src/games/targetFrenzy.ts',
+      'src/games/stonePaperScissors.ts',
+      'src/games/flappyChallenge.ts',
       'src/games/registry.ts',
       'src/components/multitouch.ts',
       'src/components/controlsLayout.ts',
@@ -63,6 +65,8 @@ try {
       'src/services/interstitialAd.ts',
       'src/components/CornerControls.tsx',
       'src/components/FixedAimJoystick.tsx',
+      'src/components/SpsHandGesture.tsx',
+      'src/components/FlappyCountdownOverlay.tsx',
       'src/components/FullScreenControlsOverlay.tsx',
       'src/components/GameArenaSvg.tsx',
       'src/components/ScorePodium.tsx',
@@ -97,6 +101,32 @@ try {
       return React.createElement('button', { ...props, style: resolved }, typeof children === 'function' ? children({ pressed: false }) : children);
     },
     ScrollView: mkComp('div'),
+    AccessibilityInfo: {
+      isReduceMotionEnabled: async () => false,
+      addEventListener: () => ({ remove: () => {} }),
+    },
+    Easing: {
+      in: (fn) => fn,
+      out: (fn) => fn,
+      inOut: (fn) => fn,
+      sin: (t) => t,
+      quad: (t) => t,
+      ease: (t) => t,
+    },
+    Animated: {
+      Value: class MockVal {
+        constructor(v) { this.v = v; }
+        setValue(v) { this.v = v; }
+        interpolate() { return this; }
+      },
+      View: mkComp('div'),
+      timing: () => ({ start: () => {}, stop: () => {} }),
+      spring: () => ({ start: () => {}, stop: () => {} }),
+      parallel: () => ({ start: () => {}, stop: () => {} }),
+      sequence: () => ({ start: () => {}, stop: () => {} }),
+      loop: () => ({ start: () => {}, stop: () => {} }),
+      multiply: (a) => a,
+    },
     useWindowDimensions: () => ({ width: 390, height: 780 }),
   };
   const svgStub = new Proxy(
@@ -186,12 +216,51 @@ try {
             })
           );
           assert.ok(html.length > 50, `Expected non-empty render for ${game.id}`);
+          if (game.id === 'flappy_challenge') {
+            assert.ok(html.includes('GET READY!'), 'Flappy Challenge must render full-screen countdown overlay on start');
+            assert.ok(html.includes('>3<'), 'Flappy Challenge countdown must start at 3');
+          }
+          if (game.id === 'reaction_tap') {
+            assert.ok(!html.includes('GET READY!'), 'Reaction Tap must NOT render Flappy countdown overlay');
+            assert.ok(!html.includes('TAP TO FLY!'), 'Reaction Tap must NOT render Flappy countdown overlay');
+          }
           renders++;
         }
       }
     }
     console.log(`PASS render ${game.id} (all supported player counts & Human/Bot modes)`);
   }
+
+  // Reconnect guard: online Flappy guest entering an already-live match must NOT flash countdown overlay
+  const flappyMeta = GAMES.find((g) => g.id === 'flappy_challenge');
+  const liveGuestHtml = renderToStaticMarkup(
+    React.createElement(GameScreen, {
+      game: flappyMeta,
+      variant: 'tictactoe',
+      players: makePlayers(2, true),
+      activePlayers: [0, 1],
+      seed: 999,
+      onlineRoom: {
+        ...makeRoom(),
+        roomCode: 'ABCD',
+        selfClientId: 'guest-1',
+        selfPlayerId: 1,
+        isHost: false,
+        connected: true,
+        status: 'playing',
+      },
+      onlineClient: null,
+      remoteState: { elapsed: 2.5 },
+      remoteCountdown: 0,
+      remoteInputsRef,
+      onRoundComplete: () => {},
+      onPlayAgain: () => {},
+      onExit: () => {},
+    })
+  );
+  assert.ok(!liveGuestHtml.includes('GET READY!'), 'Reconnecting guest must NOT flash countdown on live match');
+  assert.ok(!liveGuestHtml.includes('TAP TO FLY!'), 'Reconnecting guest must NOT flash GO! on live match');
+  console.log('PASS Flappy Challenge reconnect guard (no countdown flash on live match)');
 
   console.log(`\nSuccessfully rendered ${renders} GameScreen configurations across all ${GAMES.length} games with ZERO runtime errors!`);
 } finally {

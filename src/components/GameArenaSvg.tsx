@@ -54,6 +54,16 @@ import {
   TargetFrenzyState,
   encodeFrenzyShot,
 } from '../games/targetFrenzy';
+import { StonePaperScissorsState } from '../games/stonePaperScissors';
+import {
+  FLAPPY_BIRD_R,
+  FLAPPY_BIRD_X,
+  FLAPPY_FIELD_H,
+  FLAPPY_FIELD_W,
+  FLAPPY_GROUND_Y,
+  FLAPPY_PIPE_W,
+  FlappyChallengeState,
+} from '../games/flappyChallenge';
 import {
   GOAL_BOTTOM,
   GOAL_DEPTH,
@@ -69,6 +79,7 @@ import { ClassicBoardState } from '../games/classicBoard';
 import { ARENA_HALF, ARENA_SIZE } from '../games/utils';
 import { tapHaptic } from './SoundFeedback';
 import { FixedAimJoystick } from './FixedAimJoystick';
+import { StonePaperScissorsArena } from './SpsHandGesture';
 
 interface Props {
   gameId: GameId;
@@ -211,6 +222,21 @@ export function GameArenaView({
         onGridTap={onGridTap}
       />
     );
+  }
+
+  if (gameId === 'stone_paper_scissors') {
+    return (
+      <StonePaperScissorsArena
+        state={state as StonePaperScissorsState}
+        size={size}
+        viewerPlayerId={viewerPlayerId}
+        onGridTap={onGridTap}
+      />
+    );
+  }
+
+  if (gameId === 'flappy_challenge') {
+    return <FlappyChallengeArena state={state as FlappyChallengeState} size={size} />;
   }
 
   return (
@@ -4253,4 +4279,116 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.5,
   },
+  flappyStatusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 6,
+    width: '100%',
+  },
+  flappyChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 2,
+    borderRadius: 99,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  flappyChipTxt: {
+    fontSize: 10.5,
+    fontWeight: '900',
+    color: '#1E2A3A',
+  },
 });
+
+function FlappyChallengeArena({
+  state,
+  size,
+}: {
+  state: FlappyChallengeState;
+  size: number;
+}) {
+  const outerW = Math.min(size, 368);
+  const sceneH = Math.round((outerW * FLAPPY_FIELD_H) / FLAPPY_FIELD_W);
+
+  return (
+    <View style={[styles.boardOuter, { width: outerW }]}>
+      <View style={[styles.arenaFrame, { width: outerW, height: sceneH, borderRadius: 22 }]}>
+        <Svg width={outerW} height={sceneH} viewBox={`0 0 ${FLAPPY_FIELD_W} ${FLAPPY_FIELD_H}`}>
+          {/* Sky & clouds */}
+          <Rect x="0" y="0" width={FLAPPY_FIELD_W} height={FLAPPY_GROUND_Y} fill="#7DD3FC" />
+          <Circle cx="76" cy="64" r="24" fill="#FFFFFF" opacity="0.72" />
+          <Circle cx="102" cy="66" r="18" fill="#FFFFFF" opacity="0.72" />
+          <Circle cx="288" cy="84" r="26" fill="#FFFFFF" opacity="0.65" />
+          <Circle cx="316" cy="86" r="18" fill="#FFFFFF" opacity="0.65" />
+
+          {/* Synchronized pipes */}
+          {state.pipes.map((p) => {
+            const topH = Math.max(0, p.gapY - p.gapH / 2);
+            const botY = p.gapY + p.gapH / 2;
+            const botH = Math.max(0, FLAPPY_GROUND_Y - botY);
+            return (
+              <G key={p.id}>
+                <Rect x={p.x} y="0" width={FLAPPY_PIPE_W} height={topH} fill="#22C55E" stroke="#1E2A3A" strokeWidth="2.5" />
+                <Rect x={p.x - 4} y={Math.max(0, topH - 16)} width={FLAPPY_PIPE_W + 8} height="16" rx="3" fill="#16A34A" stroke="#1E2A3A" strokeWidth="2.5" />
+                <Rect x={p.x} y={botY} width={FLAPPY_PIPE_W} height={botH} fill="#22C55E" stroke="#1E2A3A" strokeWidth="2.5" />
+                <Rect x={p.x - 4} y={botY} width={FLAPPY_PIPE_W + 8} height="16" rx="3" fill="#16A34A" stroke="#1E2A3A" strokeWidth="2.5" />
+              </G>
+            );
+          })}
+
+          {/* Ground strip */}
+          <Rect x="0" y={FLAPPY_GROUND_Y} width={FLAPPY_FIELD_W} height={FLAPPY_FIELD_H - FLAPPY_GROUND_Y} fill="#65A30D" stroke="#1E2A3A" strokeWidth="2.5" />
+
+          {/* Independent player birds (P1 Red, P2 Blue, P3 Green, P4 Purple) */}
+          {state.birds.map((b, idx) => {
+            if (!b.alive) return null;
+            const pal = PLAYERS[b.id];
+            const deg = (b.angle * 180) / Math.PI;
+            const drawX = FLAPPY_BIRD_X + (idx - (state.birds.length - 1) / 2) * 3;
+            return (
+              <G key={b.id} transform={`translate(${drawX}, ${b.y}) rotate(${deg})`}>
+                <Circle cx="0" cy="0" r={FLAPPY_BIRD_R} fill={pal.main} stroke="#1E2A3A" strokeWidth="2.5" />
+                <Ellipse cx="-3" cy="2" rx="5.5" ry="3.5" fill={pal.light} stroke="#1E2A3A" strokeWidth="1.2" />
+                <Circle cx="4.5" cy="-3.5" r="3" fill="#FFFFFF" stroke="#1E2A3A" strokeWidth="1.2" />
+                <Circle cx="5.5" cy="-3.5" r="1.4" fill="#1E2A3A" />
+                <Polygon points="9,-1 16,2 9,5" fill="#FFBE0B" stroke="#1E2A3A" strokeWidth="1.2" />
+                <SvgText x="0" y={-FLAPPY_BIRD_R - 4} fontSize="8.5" fontWeight="900" fill="#1E2A3A" textAnchor="middle">
+                  {pal.short}
+                </SvgText>
+              </G>
+            );
+          })}
+        </Svg>
+      </View>
+
+      {/* Live survival progress & alive/eliminated badges */}
+      <View style={[styles.flappyStatusRow, { width: outerW }]}>
+        {state.birds.map((b) => {
+          const pal = PLAYERS[b.id];
+          return (
+            <View
+              key={b.id}
+              style={[
+                styles.flappyChip,
+                {
+                  backgroundColor: b.alive ? pal.light : '#E2E8F0',
+                  borderColor: b.alive ? pal.main : '#94A3B8',
+                  opacity: b.alive ? 1 : 0.72,
+                },
+              ]}
+            >
+              <View style={[styles.flappyChip, { backgroundColor: pal.main, borderColor: '#1E2A3A', paddingHorizontal: 5, paddingVertical: 1, borderWidth: 1.2 }]}>
+                <Text style={{ color: pal.text, fontSize: 9, fontWeight: '900' }}>{pal.short}</Text>
+              </View>
+              <Text style={styles.flappyChipTxt}>
+                {b.alive ? `${b.pipesCleared}p` : `OUT ${b.pipesCleared}p`}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}

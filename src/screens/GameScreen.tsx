@@ -28,9 +28,14 @@ import { HomeBannerAd } from '../components/HomeBannerAd';
 import { areAdsEnabled } from '../config/adsConfig';
 import { preloadOnlineInterstitial } from '../services/interstitialAd';
 import { errorHaptic, playCueTone, successHaptic, tapHaptic } from '../components/SoundFeedback';
+import {
+  FlappyCountdownLabel,
+  FlappyCountdownOverlay,
+} from '../components/FlappyCountdownOverlay';
 import { SEQUENCE_PADS } from '../games/sequenceMaster';
 import { sanitizeInvisiblePathForViewer } from '../games/invisiblePath';
 import { sanitizePenaltyPanicForViewer } from '../games/penaltyPanic';
+import { sanitizeStonePaperScissorsForViewer } from '../games/stonePaperScissors';
 import { OnlineClient } from '../net/onlineClient';
 
 interface Props {
@@ -60,7 +65,38 @@ const ARENAS_WITH_OWN_HEADER_PILL: ReadonlySet<GameId> = new Set([
   'mini_golf',
   'tower_trouble',
   'target_frenzy',
+  'stone_paper_scissors',
 ]);
+
+const FLAPPY_COUNTDOWN_DURATION = 3.6;
+
+function getFlappyCountdownLabel(cd: number): FlappyCountdownLabel | null {
+  if (cd <= 0) return null;
+  if (cd > 2.6) return '3';
+  if (cd > 1.6) return '2';
+  if (cd > 0.6) return '1';
+  return 'GO!';
+}
+
+function getCountdownStage(gameId: GameId, cd: number): number {
+  if (gameId === 'flappy_challenge') {
+    if (cd > 2.6) return 4;
+    if (cd > 1.6) return 3;
+    if (cd > 0.6) return 2;
+    if (cd > 0) return 1;
+    return 0;
+  }
+  return cd > 1.4 ? 3 : cd > 0.7 ? 2 : cd > 0.15 ? 1 : 0;
+}
+
+function isRemoteMatchAlreadyLive(
+  remoteCountdown: number | null | undefined,
+  remoteState: unknown
+): boolean {
+  if (remoteCountdown === 0) return true;
+  const elapsedVal = (remoteState as { elapsed?: number } | undefined)?.elapsed;
+  return typeof elapsedVal === 'number' && elapsedVal > 0;
+}
 
 export function GameScreen({
   game,
@@ -91,10 +127,28 @@ export function GameScreen({
   const onlineRoomPlayersRef = useRef(onlineRoom.players);
   onlineRoomPlayersRef.current = onlineRoom.players;
   const activeKey = activePlayers.join(',');
+  const remoteCountdownRef = useRef(remoteCountdown);
+  remoteCountdownRef.current = remoteCountdown;
+  const remoteStateRef = useRef(remoteState);
+  remoteStateRef.current = remoteState;
 
-  const [countdown, setCountdown] = useState(
-    game.controls === 'board_tap' || game.controls === 'single_tap' ? 0 : 2.2
+  const initialCountdown = useMemo(
+    () =>
+      game.id === 'flappy_challenge'
+        ? FLAPPY_COUNTDOWN_DURATION
+        : game.controls === 'board_tap' || game.controls === 'single_tap'
+        ? 0
+        : 2.2,
+    [game.id, game.controls]
   );
+
+  const [countdown, setCountdown] = useState(() =>
+    isOnlineGuest && isRemoteMatchAlreadyLive(remoteCountdown, remoteState)
+      ? 0
+      : initialCountdown
+  );
+  const countdownRef = useRef(countdown);
+  countdownRef.current = countdown;
   const localHumanCount = useMemo(
     () => activePlayers.filter((id) => !players[id]?.isBot).length,
     [activePlayers, players]
@@ -109,6 +163,11 @@ export function GameScreen({
     if (game.id === 'invisible_path') {
       // Enable turn-based privacy curtain when 2+ humans share one local device
       fresh.localPassMode = !inOnline && localHumanCount > 1;
+    }
+    if (game.id === 'stone_paper_scissors') {
+      fresh.localPassMode = !inOnline && localHumanCount > 1;
+      fresh.localPassHidden = fresh.localPassMode;
+      fresh.localActiveHumanId = activePlayersRef.current.find((id) => !playersRef.current[id]?.isBot) ?? activePlayersRef.current[0] ?? 0;
     }
     return fresh;
   }, [engine, game.id, activeKey, inOnline, localHumanCount, seed, variant]);
@@ -130,8 +189,10 @@ export function GameScreen({
   const lastKoSeqRef = useRef(0);
   const lastSyncSeqRef = useRef(0);
   const lastSoundSeqRef = useRef(0);
+  const lastFlappyCountdownStageRef = useRef<FlappyCountdownLabel | null>(null);
   const countdownCompletedRef = useRef(
-    game.controls === 'board_tap' || game.controls === 'single_tap'
+    initialCountdown === 0 ||
+      (isOnlineGuest && isRemoteMatchAlreadyLive(remoteCountdown, remoteState))
   );
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
@@ -178,10 +239,14 @@ export function GameScreen({
     lastKoSeqRef.current = 0;
     lastSyncSeqRef.current = 0;
     lastSoundSeqRef.current = 0;
+    lastFlappyCountdownStageRef.current = null;
     setPaused(false);
-    const initialCd =
-      game.controls === 'board_tap' || game.controls === 'single_tap' ? 0 : 2.2;
+    const alreadyLiveOnGuest =
+      isOnlineGuest &&
+      isRemoteMatchAlreadyLive(remoteCountdownRef.current, remoteStateRef.current);
+    const initialCd = alreadyLiveOnGuest ? 0 : initialCountdown;
     countdownCompletedRef.current = initialCd === 0;
+    countdownRef.current = initialCd;
     setCountdown(initialCd);
     inputsRef.current = {
       0: EMPTY_INPUT(),
@@ -195,7 +260,7 @@ export function GameScreen({
         resultTimerRef.current = null;
       }
     };
-  }, [initEngineState, game.controls]);
+  }, [initEngineState, initialCountdown, isOnlineGuest]);
 
   // Optional audio & haptic feedback for Sequence Master cues/hits/errors
   useEffect(() => {
@@ -262,6 +327,25 @@ export function GameScreen({
     }
   }, [isOnlineGuest, remoteState, remoteCountdown, engine, game.id, variant, showFinalResult]);
 
+  const flappyCountdownLabel =
+    game.id === 'flappy_challenge' && countdown > 0
+      ? getFlappyCountdownLabel(countdown)
+      : null;
+
+  // Subtle audio & haptic feedback for Flappy Challenge countdown (deduped per stage)
+  useEffect(() => {
+    if (game.id !== 'flappy_challenge' || !flappyCountdownLabel) return;
+    if (lastFlappyCountdownStageRef.current === flappyCountdownLabel) return;
+    lastFlappyCountdownStageRef.current = flappyCountdownLabel;
+    if (flappyCountdownLabel === 'GO!') {
+      successHaptic();
+      if (soundEnabled) playCueTone(660, 220, 'triangle');
+    } else {
+      tapHaptic('light');
+      if (soundEnabled) playCueTone(440, 120, 'triangle');
+    }
+  }, [game.id, flappyCountdownLabel, soundEnabled]);
+
   // Main fixed-timestep simulation loop (local & online host)
   useEffect(() => {
     if (isOnlineGuest) return;
@@ -270,9 +354,8 @@ export function GameScreen({
     let lastTs = 0;
     let accum = 0;
     let elapsedTotal = 0;
-    let countdownLeft =
-      game.controls === 'board_tap' || game.controls === 'single_tap' ? 0 : 2.2;
-    let lastCountdownStage = countdownLeft > 1.4 ? 3 : countdownLeft > 0.7 ? 2 : countdownLeft > 0.15 ? 1 : 0;
+    let countdownLeft = initialCountdown;
+    let lastCountdownStage = getCountdownStage(game.id, countdownLeft);
     const fixedDt = 1 / 60;
 
     const sendSnapshot = (nowMs: number, cdValue: number) => {
@@ -297,6 +380,17 @@ export function GameScreen({
             member.clientId,
             game.id,
             sanitizePenaltyPanicForViewer(stateRef.current, member.playerId),
+            cdValue
+          );
+        }
+      } else if (game.id === 'stone_paper_scissors') {
+        // Hide rivals' secret Stone/Paper/Scissors picks until everyone locks & reveals
+        for (const member of onlineRoomPlayersRef.current) {
+          if (member.isBot || member.clientId === onlineRoom.selfClientId) continue;
+          onlineClient.sendPrivateSnapshot(
+            member.clientId,
+            game.id,
+            sanitizeStonePaperScissorsForViewer(stateRef.current, member.playerId),
             cdValue
           );
         }
@@ -326,15 +420,22 @@ export function GameScreen({
       }
 
       if (countdownLeft > 0) {
+        if (game.id === 'flappy_challenge') {
+          // Discard any buffered taps during the Flappy Challenge countdown
+          for (const pid of [0, 1, 2, 3] as PlayerId[]) {
+            inputsRef.current[pid].tap = false;
+            remoteInputsRef.current[pid].tap = false;
+          }
+        }
         countdownLeft = Math.max(0, countdownLeft - dt);
+        countdownRef.current = countdownLeft;
         if (countdownLeft === 0) {
           countdownCompletedRef.current = true;
         }
         setCountdown(countdownLeft);
 
-        // Broadcast authoritative countdown to all Guests (~20Hz + immediately on 3->2->1->0 transitions)
-        const stage =
-          countdownLeft > 1.4 ? 3 : countdownLeft > 0.7 ? 2 : countdownLeft > 0.15 ? 1 : 0;
+        // Broadcast authoritative countdown to all Guests (~20Hz + immediately on stage transitions)
+        const stage = getCountdownStage(game.id, countdownLeft);
         if (
           isOnlineHost &&
           onlineClient &&
@@ -428,7 +529,7 @@ export function GameScreen({
   }, [
     engine,
     game.id,
-    game.controls,
+    initialCountdown,
     variant,
     activeKey,
     inOnline,
@@ -487,6 +588,9 @@ export function GameScreen({
 
   const sendTap = useCallback(
     (playerId: PlayerId) => {
+      if (game.id === 'flappy_challenge' && countdownRef.current > 0) {
+        return;
+      }
       inputsRef.current[playerId].tap = true;
       if (isOnlineGuest && onlineClient && onlineRoom.selfPlayerId !== null) {
         onlineClient.sendInput(onlineRoom.selfPlayerId, {
@@ -496,7 +600,7 @@ export function GameScreen({
         inputsRef.current[playerId].tap = false;
       }
     },
-    [isOnlineGuest, onlineClient, onlineRoom.selfPlayerId]
+    [game.id, isOnlineGuest, onlineClient, onlineRoom.selfPlayerId]
   );
 
   const handleGridTap = useCallback(
@@ -511,7 +615,8 @@ export function GameScreen({
         game.id !== 'bullseye_battle' &&
         game.id !== 'mini_golf' &&
         game.id !== 'tower_trouble' &&
-        game.id !== 'target_frenzy'
+        game.id !== 'target_frenzy' &&
+        game.id !== 'stone_paper_scissors'
       ) {
         return;
       }
@@ -545,6 +650,9 @@ export function GameScreen({
         return;
       }
       if (game.id === 'tower_trouble' && curState.phase !== 'aim') {
+        return;
+      }
+      if (game.id === 'stone_paper_scissors' && curState.phase !== 'pick') {
         return;
       }
       if (
@@ -595,6 +703,15 @@ export function GameScreen({
       } else if (game.id === 'invisible_path') {
         if (curState.localPassMode) {
           targetPlayer = curState?.activePlayers?.[curState.currentTurnIdx] ?? 0;
+          if (playersRef.current[targetPlayer]?.isBot) return;
+        } else {
+          const firstHuman = activePlayersRef.current.find((id) => !playersRef.current[id]?.isBot);
+          if (firstHuman === undefined) return;
+          targetPlayer = firstHuman;
+        }
+      } else if (game.id === 'stone_paper_scissors') {
+        if (curState.localPassMode) {
+          targetPlayer = curState.localActiveHumanId ?? activePlayersRef.current[0] ?? 0;
           if (playersRef.current[targetPlayer]?.isBot) return;
         } else {
           const firstHuman = activePlayersRef.current.find((id) => !playersRef.current[id]?.isBot);
@@ -756,7 +873,7 @@ export function GameScreen({
         </View>
       )}
 
-      {countdown > 0 && (
+      {game.id !== 'flappy_challenge' && countdown > 0 && (
         <View pointerEvents="none" style={styles.countdownOverlay}>
           <Text style={styles.countdownTxt}>
             {countdown > 1.4 ? '3' : countdown > 0.7 ? '2' : countdown > 0.15 ? '1' : 'GO!'}
@@ -860,6 +977,11 @@ export function GameScreen({
             </View>
           )}
         </>
+      )}
+
+      {/* Full-screen pre-game countdown strictly for Flappy Challenge */}
+      {flappyCountdownLabel && !result && (
+        <FlappyCountdownOverlay label={flappyCountdownLabel} />
       )}
 
       {/* Pause Modal */}

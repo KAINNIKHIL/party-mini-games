@@ -36,9 +36,9 @@ try {
     supportsOnlineBots,
   } = require(path.join(outDir, 'games', 'playerRules.js'));
 
-  // 1. Verify exact supported player counts across all 25 games
+  // 1. Verify exact supported player counts across all 27 games
   const allGameIds = Object.keys(GAME_SUPPORTED_PLAYERS);
-  assert.equal(allGameIds.length, 25, 'Must map all 25 mini-games');
+  assert.equal(allGameIds.length, 27, 'Must map all 27 mini-games');
   const twoOrFour = ['tug_masters', 'penalty_panic', 'mini_football', 'mini_cricket', 'cops_vs_robbers'];
   for (const gid of allGameIds) {
     assert.equal(isPlayerCountSupported(gid, 1), false, `${gid} must lock 1P online`);
@@ -53,7 +53,7 @@ try {
     }
     assert.equal(supportsOnlineBots(gid), true, `${gid} supports real computeBotInput AI`);
   }
-  console.log('PASS Exact player-count locking & bot-support matrix (all 25 games)');
+  console.log('PASS Exact player-count locking & bot-support matrix (all 27 games)');
 
   // 2. Live WebSocket server integration tests
   const WebSocket = require(path.join(root, 'server', 'node_modules', 'ws'));

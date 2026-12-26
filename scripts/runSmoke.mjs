@@ -48,6 +48,8 @@ execFileSync(
     'src/games/towerTrouble.ts',
     'src/games/spinClash.ts',
     'src/games/targetFrenzy.ts',
+    'src/games/stonePaperScissors.ts',
+    'src/games/flappyChallenge.ts',
     'src/games/registry.ts',
   ],
   { stdio: 'inherit' }
